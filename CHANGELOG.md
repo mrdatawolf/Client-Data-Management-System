@@ -2,6 +2,17 @@
 
 All notable changes to the Client Data Management System will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **Guac Export** dashboard button (TASK-008): downloads
+  `<ABBR>-guacamole-import.json` for the selected client, a Guacamole 1.6.0
+  batch-import file (Settings → Connections → Import) with the client's
+  RDP/VNC/SSH core hosts in `ROOT` and its workstations (RDP + VNC) in
+  `ROOT/Workstations`. Hidden when the client has nothing to export. The file
+  contains plaintext credentials.
+
 ## [Phase 1 Complete] - 2026-01-13
 
 ### 🎉 Major Milestone: Full Dashboard with Interactive Modals

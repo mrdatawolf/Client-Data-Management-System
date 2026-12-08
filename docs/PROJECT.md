@@ -38,6 +38,13 @@ migrating to a proper database-backed system.
   in SQLite.
 - Data access via BTClientDataAPI (`DATA_API_BASE_URL`) for all
   client-infrastructure datasets.
+- Per-client Guacamole 1.6.0 connection export (TASK-008): the dashboard
+  "Guac Export" button downloads `<ABBR>-guacamole-import.json`, a batch-import
+  file built from active `core` hosts (one connection per enabled RDP/VNC/SSH
+  flag, in `ROOT`, with stored credentials) and active workstations (RDP and
+  VNC, in `ROOT/Workstations`, no credentials). Web-only hosts are excluded.
+  The file holds plaintext passwords; delete downloaded copies after import.
+  Mapping lives in `src/lib/guacamole-export.ts`.
 
 ### Excluded
 

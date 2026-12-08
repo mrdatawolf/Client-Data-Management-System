@@ -1,7 +1,7 @@
 # TASK-008: Guacamole 1.6.0 connection export per client
 
 Owner role: Implementer
-Assigned agent:
+Assigned agent: Claude (Opus 5.5), implementer
 Proposed by: Patrick (request in chat)
 Proposed date: 2026-12-08
 Approved by: Patrick
@@ -139,11 +139,83 @@ re-entering them by hand.
 
 ## Blocker
 
-None. Awaiting human approval.
+None.
 
 ## Implementation handoff
 
-Not started.
+Task: TASK-008
+Implementer: Claude (Opus 5.5)
+Date: 2026-12-08
+
+### Changes made
+
+- `src/lib/guacamole-export.ts` (new): `buildGuacamoleImport(coreRows,
+  workstationRows)` returns typed `GuacamoleImportConnection[]` per the mapping
+  rules; `guacamoleImportFileName(abbr)` returns `<ABBR>-guacamole-import.json`.
+- `src/app/dashboard/page.tsx`: memoised export built from the already-loaded
+  `coreInfra` and `workstations` state (no new fetch; both sorted by IP for a
+  stable order). New "Guac Export" nav button right after "Guac", shown only
+  when the export is non-empty; it downloads pretty-printed JSON through a Blob.
+  The tooltip shows the connection count and a delete-after-import reminder.
+- `tests/guacamole-export.test.ts` (new): 11 tests covering protocol fan-out,
+  ports, groups, RDP extras, credential mapping or omission, string flags,
+  skipping inactive, IP-less, Web-only and unflagged rows, workstation RDP/VNC
+  pairs without credentials, de-duplication within a group (and none across
+  groups), JSON shape, and the file name.
+- `docs/PROJECT.md` and `CHANGELOG.md` (`[Unreleased]`): feature noted.
+
+### Validation performed
+
+- `npx tsx --test tests/guacamole-export.test.ts`: 11/11 pass.
+- `npm run lint`: clean. `npx tsc --noEmit`: clean.
+- `npm test`: 44/57 pass. The 13 failures are in `identity`, `session` and
+  `login-logout-config` tests and **are not caused by this change**: the local
+  `better-sqlite3` binary was compiled for NODE_MODULE_VERSION 137 but the
+  current Node needs 147 (likely rebuilt for Electron). They fail in the
+  same way with this change's dashboard edit stashed. Fix:
+  `npm rebuild better-sqlite3` (not done here because it may affect the
+  Electron build).
+- **Not done:** the manual import of a real client's export into a Guacamole
+  1.6.0 test instance, and checking the button in the browser. The human
+  needs to do these.
+
+### Acceptance criteria evidence
+
+- Mapping criteria (ROOT core hosts, workstation pairs, ports, RDP extras,
+  exclusions): covered by unit tests.
+- Button hidden when nothing to export: `guacamoleImport.length > 0` guard.
+  Not yet checked in the browser.
+- "Imports without errors": pending the manual import.
+
+### Assumptions and deviations
+
+- "Active" means the same as the existing `filterOutInactive`: `Inactive` (or
+  `Is Inactive`) is not 1. The workstation `Active` column is ignored (the
+  dashboard doesn't use it for workstations either). The API already drops
+  inactive rows; the function checks again.
+- Flags are accepted as `1` or `"1"`.
+- If `Name` or `Computer Name` is empty, the IP is used as the base name, so
+  Guacamole's required `name` is never blank. The spec didn't cover this case.
+- Passwords are passed through as stored (not trimmed). Whitespace-only
+  passwords and logins are omitted.
+- Name de-duplication is case-insensitive within a group, in input (IP)
+  order. The first connection keeps the plain name.
+
+### Unresolved risks
+
+- **`ROOT/Workstations` may need to exist first.** The 1.6.0 batch-import docs
+  don't say whether a missing connection group in a `group` path is created
+  or makes that connection fail. If the manual import reports group errors
+  for workstations, create a `Workstations` group under ROOT and import again.
+  Please confirm this during the manual import. If groups aren't created
+  automatically, the human should decide whether to document that as a
+  prerequisite.
+- The file holds plaintext credentials (accepted). Duplicates on re-import
+  (accepted).
+
+### Documentation updated
+
+- `docs/PROJECT.md` (Scope → Included), `CHANGELOG.md` (`[Unreleased]`).
 
 ## Review
 

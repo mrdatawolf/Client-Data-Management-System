@@ -9,6 +9,7 @@ import { TitleEater, V1Celebration } from "@/components/EasterEggs";
 import { AddRecordModal } from "@/components/AddRecordModal";
 import { useTheme } from "@/hooks/useTheme";
 import { PREFERENCE_KEYS, Theme } from "@/types/preferences";
+import { buildGuacamoleImport, guacamoleImportFileName } from "@/lib/guacamole-export";
 
 const CLIENT_STORAGE_KEY = "selectedClient";
 const EMPTY_PHONE_LIST = { available: false, users: [], callQueues: [] };
@@ -137,6 +138,25 @@ export default function DashboardPage() {
   const sortedCoreInfra = useMemo(() => sortByIP(coreInfra, 'IP address'), [coreInfra, sortByIP]);
   const sortedWorkstationsUsers = useMemo(() => sortByIP(workstationsUsers, 'ipAddress'), [workstationsUsers, sortByIP]);
   const sortedExternalInfo = useMemo(() => sortByIP(externalInfo, 'IntIP'), [externalInfo, sortByIP]);
+
+  // TASK-008: Guacamole 1.6.0 batch-import connections for the selected client
+  const guacamoleImport = useMemo(
+    () => buildGuacamoleImport(sortedCoreInfra, sortByIP(workstations, 'IP Address')),
+    [sortedCoreInfra, workstations, sortByIP]
+  );
+
+  const downloadGuacamoleImport = useCallback(() => {
+    if (!selectedClient || guacamoleImport.length === 0) return;
+    const blob = new Blob([JSON.stringify(guacamoleImport, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = guacamoleImportFileName(selectedClient);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, [selectedClient, guacamoleImport]);
 
   // Extract data fetching into reusable function - must be defined before handlers that use it
   const fetchClientData = useCallback(() => {
@@ -976,6 +996,16 @@ export default function DashboardPage() {
                     title={`Open ${guacamoleHosts[0]['Cloud Name'] || 'Guacamole'}`}
                   >
                     Guac
+                  </button>
+                )}
+                {/* Guacamole Export - downloads a Guacamole 1.6.0 batch-import file (TASK-008) */}
+                {guacamoleImport.length > 0 && (
+                  <button
+                    onClick={downloadGuacamoleImport}
+                    className="px-2 py-1 border border-blue-500 rounded-md bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-300 cursor-pointer text-xs font-medium transition-all hover:bg-blue-50 dark:hover:bg-gray-600"
+                    title={`Download ${guacamoleImport.length} connection(s) as a Guacamole 1.6.0 import file (contains passwords; delete after import)`}
+                  >
+                    Guac Export
                   </button>
                 )}
                 <button
