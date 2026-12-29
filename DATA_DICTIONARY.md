@@ -19,6 +19,7 @@ This document describes all fields in the Excel-based data model.
 - [Containers.xlsx](#containersxlsx)
 - [Daemons.xlsx](#daemonsxlsx)
 - [GuacamoleHosts.xlsx](#guacamolehostsxlsx)
+- [Licenses (`licenses` table)](#licenses-licenses-table)
 
 ---
 
@@ -491,6 +492,27 @@ Credentials for Cloudflare DNS, CDN, and security services management.
 
 ---
 
+## Licenses (`licenses` table)
+
+**Location:** BTClientDataAPI, table `licenses`
+**Purpose:** Software licenses per client, shown by vendor, then product
+
+| Field | Type | Description | Example | Required | Notes |
+|-------|------|-------------|---------|----------|-------|
+| Client | String | Company abbreviation | BT | Yes | **Foreign Key** → companies.Abbrv |
+| Vendor | String | Software vendor | Microsoft | No | Grouped ignoring case and outer spaces |
+| Product | String | Product name | Office 2021 | No | Grouped within its vendor |
+| License | String | License key or identifier | XXXXX-XXXXX | Yes (add form) | Shown unmasked |
+| Note 1 | String | Additional notes | Front desk PC | No | Free-form text |
+| Note 2 | String | Additional notes | | No | Free-form text |
+| Note 3 | String | Additional notes | | No | Free-form text |
+| Inactive | Number | Archived flag | 1 | No | 1 = hidden from view |
+
+**Relationships:**
+- `Client` → companies.Abbrv
+
+---
+
 ## Field Type Reference
 
 ### Data Types
@@ -700,7 +722,8 @@ companies.Abbrv (PRIMARY KEY)
   ├── VMs.Client
   ├── Containers.Client
   ├── Daemons.Client
-  └── GuacamoleHosts.Client
+  ├── GuacamoleHosts.Client
+  └── Licenses.Client
 ```
 
 ### Tables Sorted by Size (Typical)

@@ -34,7 +34,7 @@ Electron desktop app, sitting between Biztech staff and two backing stores:
   handling (`session.ts`), the auth SQLite database (`db.ts`, `db-sqlite.ts`),
   and route-level middleware helpers.
 - `src/lib/data/`
-  - `silver-datasets.ts` — the dataset registry: for each of the 22 known
+  - `silver-datasets.ts` — the dataset registry: for each of the 23 known
     dataset keys (core, users, workstations, services, domains, miscRows, …)
     it defines the BTClientDataAPI table name, the table-field ↔ UI-field
     (legacy Excel-column-shaped) mapping, and which fields are numeric.
@@ -50,7 +50,7 @@ Electron desktop app, sitting between Biztech staff and two backing stores:
     data source (the SQLite auth/preferences DBs and the API), consumed by
     `src/instrumentation.ts` and `/api/health`.
 - `src/components/` — dashboard UI: `DataTable` (search/sort/paginate/inline
-  edit/expand), `FullPageModal`, `HostGroupedView`, `AddRecordModal`, theme
+  edit/expand), `FullPageModal`, `HostGroupedView`, `LicensesView`, `AddRecordModal`, theme
   toggle.
 
 ## Data flow
@@ -81,7 +81,7 @@ Electron desktop app, sitting between Biztech staff and two backing stores:
 
 The Excel read/write path, the `DATA_READ_SOURCE` switch, the `xlsx`
 dependency, and the `EXCEL_BASE_PATH`/`COMPANIES_FILE_PATH` config have been
-removed (`tasks/completed/TASK-001-retire-excel-data-path.md`). All 22
+removed (`tasks/completed/TASK-001-retire-excel-data-path.md`). All 23
 datasets (including `miscRows`) are served by BTClientDataAPI. Row-level data
 in BTClientDataAPI is not guaranteed to match the old Excel files — that
 divergence was accepted as out of scope for the retirement; the database is

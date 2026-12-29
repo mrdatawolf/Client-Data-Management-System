@@ -1,7 +1,7 @@
 # TASK-009: Client Licenses tab (frontend)
 
 Owner role: Implementer
-Assigned agent:
+Assigned agent: Claude Code
 Proposed by: Patrick (request in chat)
 Proposed date: 2026-12-29
 Approved by: Patrick
@@ -120,12 +120,42 @@ archive, search, keyboard use, and light/dark themes.
 
 ## Blocker
 
-Browser validation and release are blocked on the BTClientDataAPI `licenses`
-data path. Patrick will confirm when it is available.
+None. The BTClientDataAPI `licenses` data path is live as of 2026-12-29.
 
 ## Implementation handoff
 
-Not started.
+Implemented 2026-12-29 by Claude Code.
+
+- `src/lib/data/silver-datasets.ts`, `src/types/data.ts`: `licenses` dataset and
+  `License` type.
+- `src/app/api/data/licenses/route.ts`: `GET ?client=`.
+- `src/lib/license-groups.ts` + `tests/license-groups.test.ts`: grouping,
+  sorting, blanks, and search (8 tests).
+- `src/components/LicensesView.tsx`: nested accordion around `DataTable`.
+- `src/app/dashboard/page.tsx`: "Lic" button, modal, add form, and a licenses
+  fetch independent of the other datasets, stored per client.
+- `CHANGELOG.md`, `DATA_DICTIONARY.md`, `docs/ARCHITECTURE.md` updated.
+
+Validation:
+
+- `npx tsc --noEmit` and `npm run lint` clean.
+- `npm test`: 52 of 65 pass. The same 13 tests failed before this change:
+  `better-sqlite3` was built for a different Node version than the one running.
+- Headless Chromium against a temporary mock data API with invented rows: view,
+  search, add, edit, move between vendors, archive, reload, keyboard toggle,
+  client switch, API failure, and light/dark themes.
+- Live BTClientDataAPI (2026-12-29, read-only): columns match the mapping; the
+  route and modal load without error. The table was empty, so the modal showed
+  its empty state.
+- BTClientDataAPI code (330f60b) run locally on a throwaway demo database: add,
+  edit (license, note, vendor), and archive through the UI, confirmed in the
+  database with all other license rows unchanged.
+- Not validated: a write to the live table. The API has no hard delete, so a
+  test row would remain there as an archived record.
+
+Correction to the plan: `/api/health` only checks that the API responds; it does
+not check individual tables. It will not report a missing `licenses` table, so
+confirm the release with `GET /api/data/licenses?client=<abbr>` instead.
 
 ## Review
 

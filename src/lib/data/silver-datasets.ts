@@ -30,6 +30,7 @@ export type MigratedDatasetKey =
   | "cloudflareAdmins"
   | "guacamoleHosts"
   | "companies"
+  | "licenses"
   | "miscRows";
 
 interface DatasetDefinition {
@@ -47,7 +48,7 @@ const FILE_KEY_ALIASES: Record<string, MigratedDatasetKey> = {
   adminEmails: "adminEmails", adminVoipLogins: "adminVoipLogins",
   acronisBackups: "acronisBackups", cloudflareAdmins: "cloudflareAdmins",
   guacamoleHosts: "guacamoleHosts", companies: "companies",
-  miscRows: "miscRows",
+  licenses: "licenses", miscRows: "miscRows",
 };
 
 export const DATASETS: Record<MigratedDatasetKey, DatasetDefinition> = {
@@ -275,6 +276,15 @@ export const DATASETS: Record<MigratedDatasetKey, DatasetDefinition> = {
     fields: {
       company_name: "Company Name", abbrv: "Abbrv", group: "Group", status: "Status",
       inactive: "Inactive",
+    },
+  },
+  licenses: {
+    table: "licenses",
+    comparisonKeys: ["Client", "Vendor", "Product", "License"],
+    numberFields: ["inactive"],
+    fields: {
+      client: "Client", vendor: "Vendor", product: "Product", license: "License",
+      note_1: "Note 1", note_2: "Note 2", note_3: "Note 3", inactive: "Inactive",
     },
   },
   miscRows: {

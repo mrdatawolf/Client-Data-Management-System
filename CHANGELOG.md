@@ -6,6 +6,9 @@ All notable changes to the Client Data Management System will be documented in t
 
 ### Added
 
+- **Lic** dashboard button (TASK-009): shows the selected client's licenses
+  grouped by vendor, then product, with search, add, edit, copy, and archive.
+  Requires the `licenses` table in BTClientDataAPI.
 - **Guac Export** dashboard button (TASK-008): downloads
   `<ABBR>-guacamole-import.json` for the selected client, a Guacamole 1.6.0
   batch-import file (Settings → Connections → Import) with the client's

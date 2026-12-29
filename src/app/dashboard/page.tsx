@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { FullPageModal } from "@/components/FullPageModal";
 import { DataTable, SortConfig } from "@/components/DataTable";
 import { HostGroupedView } from "@/components/HostGroupedView";
+import { LicensesView } from "@/components/LicensesView";
 import { TitleEater, V1Celebration } from "@/components/EasterEggs";
 import { AddRecordModal } from "@/components/AddRecordModal";
 import { useTheme } from "@/hooks/useTheme";
 import { PREFERENCE_KEYS, Theme } from "@/types/preferences";
+import type { License } from "@/types/data";
 import { buildGuacamoleImport, guacamoleImportFileName } from "@/lib/guacamole-export";
 
 const CLIENT_STORAGE_KEY = "selectedClient";
@@ -62,6 +64,8 @@ export default function DashboardPage() {
   const [workstations, setWorkstations] = useState<any[]>([]);
   const [phoneNumbers, setPhoneNumbers] = useState<any[]>([]);
   const [websites, setWebsites] = useState<any[]>([]);
+  // Keyed by client so one client's licenses can never show under another
+  const [licensesByClient, setLicensesByClient] = useState<Record<string, { rows?: License[]; error?: string }>>({});
   const [phoneList, setPhoneList] = useState<{ available: boolean; users: any[]; callQueues: any[] }>(EMPTY_PHONE_LIST);
   const [whoisAvailable, setWhoisAvailable] = useState(false);
 
@@ -72,6 +76,7 @@ export default function DashboardPage() {
 
   // Add record modal state
   const [addModalType, setAddModalType] = useState<string | null>(null);
+  const [licensePrefill, setLicensePrefill] = useState({ vendor: '', product: '' });
   const [clientsMenuOpen, setClientsMenuOpen] = useState(false);
   const [companyModalMode, setCompanyModalMode] = useState<'add' | 'selectForUpdate' | 'update' | null>(null);
   const [companyEditTarget, setCompanyEditTarget] = useState<string | null>(null);
@@ -166,6 +171,19 @@ export default function DashboardPage() {
 
     // Add cache-busting timestamp to prevent stale data after edits
     const cacheBuster = `&_t=${Date.now()}`;
+
+    // Loaded separately so a licenses failure can't blank the other data
+    fetch(`/api/data/licenses?client=${encodeURIComponent(selectedClient)}${cacheBuster}`, { cache: 'no-store' })
+      .then(async res => {
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.detail || result.error || `HTTP ${res.status}`);
+        return { rows: result.data || [] };
+      })
+      .catch(err => {
+        console.error("Failed to load licenses:", err);
+        return { error: err instanceof Error ? err.message : String(err) };
+      })
+      .then(result => setLicensesByClient(prev => ({ ...prev, [selectedClient]: result })));
 
     // Fetch all data in parallel (no-store prevents caching)
     Promise.all([
@@ -1062,6 +1080,13 @@ export default function DashboardPage() {
                   className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
                 >
                   Sites
+                </button>
+                <button
+                  onClick={() => setOpenModal('licensesModal')}
+                  title="Licenses"
+                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
+                >
+                  Lic
                 </button>
                 <button
                   onClick={() => setOpenModal('phoneListModal')}
@@ -1973,6 +1998,24 @@ export default function DashboardPage() {
       </FullPageModal>
 
       <FullPageModal
+        isOpen={openModal === 'licensesModal'}
+        onClose={() => setOpenModal(null)}
+        title={`Licenses - ${selectedClient}`}
+      >
+        <LicensesView
+          key={selectedClient}
+          licenses={licensesByClient[selectedClient]?.rows}
+          error={licensesByClient[selectedClient]?.error}
+          onAdd={(vendor = '', product = '') => {
+            setLicensePrefill({ vendor, product });
+            setAddModalType('licenses');
+          }}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('licenses', row, columnKey, newValue, ['Client', 'Vendor', 'Product'])}
+          onInactivate={(row) => handleInactivate('licenses', row, ['Client', 'Vendor', 'Product'])}
+        />
+      </FullPageModal>
+
+      <FullPageModal
         isOpen={openModal === 'phoneListModal'}
         onClose={() => setOpenModal(null)}
         title={`Phone List - ${selectedClient}`}
@@ -2810,6 +2853,22 @@ export default function DashboardPage() {
           disabledReason: "Requires whois.exe (winget install Microsoft.Sysinternals.Whois)",
           onClick: handleWhoisLookup,
         }}
+      />
+
+      <AddRecordModal
+        isOpen={addModalType === 'licenses'}
+        onClose={() => setAddModalType(null)}
+        title="Add License"
+        fields={[
+          { key: 'Client', label: 'Client', autoFill: true, defaultValue: selectedClient },
+          { key: 'Vendor', label: 'Vendor', defaultValue: licensePrefill.vendor },
+          { key: 'Product', label: 'Product', defaultValue: licensePrefill.product },
+          { key: 'License', label: 'License', required: true },
+          { key: 'Note 1', label: 'Note 1' },
+          { key: 'Note 2', label: 'Note 2' },
+          { key: 'Note 3', label: 'Note 3' },
+        ]}
+        onSave={(data) => handleAddRecord('licenses', data)}
       />
 
       <AddRecordModal

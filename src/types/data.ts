@@ -298,6 +298,18 @@ export interface Website {
   "Is Inactive"?: number;
 }
 
+// Software licenses
+export interface License {
+  Client: string;
+  Vendor?: string;
+  Product?: string;
+  License?: string;
+  "Note 1"?: string;
+  "Note 2"?: string;
+  "Note 3"?: string;
+  Inactive?: number;
+}
+
 // Combined data types for views
 export interface WorkstationUserFusion extends Workstation {
   UserName?: string;
