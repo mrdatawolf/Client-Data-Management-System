@@ -175,9 +175,16 @@ Date: 2026-12-08
   same way with this change's dashboard edit stashed. Fix:
   `npm rebuild better-sqlite3` (not done here because it may affect the
   Electron build).
-- **Not done:** the manual import of a real client's export into a Guacamole
-  1.6.0 test instance, and checking the button in the browser. The human
-  needs to do these.
+- **Manual import (Patrick, 2026-12-09):** imported a real export
+  into Guacamole 1.6.0.
+  - Before a `Workstations` group existed under ROOT, the core-host
+    connections imported. Every workstation connection was rejected with
+    `No group matching "ROOT/Workstations" found`. These errors appear on
+    the import page and are easy to miss (no pop-up).
+  - After creating the `Workstations` group, importing the **same file again**
+    filled in that group. It did **not** duplicate the core-host connections
+    already imported: Guacamole matched them by group and name and updated
+    them instead of creating new ones.
 
 ### Acceptance criteria evidence
 
@@ -203,15 +210,16 @@ Date: 2026-12-08
 
 ### Unresolved risks
 
-- **`ROOT/Workstations` may need to exist first.** The 1.6.0 batch-import docs
-  don't say whether a missing connection group in a `group` path is created
-  or makes that connection fail. If the manual import reports group errors
-  for workstations, create a `Workstations` group under ROOT and import again.
-  Please confirm this during the manual import. If groups aren't created
-  automatically, the human should decide whether to document that as a
-  prerequisite.
-- The file holds plaintext credentials (accepted). Duplicates on re-import
-  (accepted).
+- **Confirmed 2026-12-09: `ROOT/Workstations` must exist before import.**
+  Guacamole doesn't create missing groups. Create a `Workstations` group under
+  ROOT first. If you forget, create it and import the same file again; that is
+  safe (see below). Open: should this prerequisite go in user-facing docs or
+  the button tooltip? The human decides.
+- The file holds plaintext credentials (accepted).
+- Re-import, observed 2026-12-09: connections with the same group and name
+  were updated, not duplicated. This is better than the "duplicates accepted"
+  assumption. A connection that was renamed or moved in Guacamole would still
+  come back as a new one.
 
 ### Documentation updated
 
