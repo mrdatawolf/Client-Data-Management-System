@@ -94,6 +94,13 @@ Relevant environment variables (see `.env`):
   `DATASETS` entry (`src/lib/data/silver-datasets.ts`) — the API table name,
   the field mapping, and which fields are numeric.
 
+## Versioning
+
+Changes normally include a version bump: update `version` in the root
+`package.json`. The exception is several pieces of work going out in one push to
+GitHub, which share a single bump. Before a push, check that the version has
+changed since the last one, and remind the human if it has not.
+
 ## Testing philosophy
 
 Run `npm test` (`tsx --test tests/*.test.ts`) for the Node test suite.
