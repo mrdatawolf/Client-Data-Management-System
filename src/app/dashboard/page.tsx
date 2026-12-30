@@ -6,6 +6,7 @@ import { FullPageModal } from "@/components/FullPageModal";
 import { DataTable, SortConfig } from "@/components/DataTable";
 import { HostGroupedView } from "@/components/HostGroupedView";
 import { LicensesView } from "@/components/LicensesView";
+import { OverflowTabs } from "@/components/OverflowTabs";
 import { TitleEater, V1Celebration } from "@/components/EasterEggs";
 import { AddRecordModal } from "@/components/AddRecordModal";
 import { useTheme } from "@/hooks/useTheme";
@@ -909,7 +910,7 @@ export default function DashboardPage() {
       {/* Compact Header */}
       <header className="bg-white dark:bg-gray-800 shadow-sm flex-shrink-0 h-16">
         <div className="px-4 h-full flex justify-between items-center">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             <h1 className="text-gray-900 dark:text-gray-100 m-0 flex items-center leading-none">
               <TitleEater title="Infrastructure Dashboard" />
             </h1>
@@ -919,7 +920,7 @@ export default function DashboardPage() {
               value={selectedClient}
               onChange={(e) => handleClientChange(e.target.value)}
               disabled={loading}
-              className="px-2.5 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 min-w-[180px]"
+              className="px-2.5 py-1.5 border border-gray-300 dark:border-gray-600 rounded-md text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 min-w-[120px] xl:min-w-[180px]"
             >
               <option value="">
                 {loading ? 'Loading clients...' : 'Select a client'}
@@ -974,12 +975,13 @@ export default function DashboardPage() {
             {selectedClient && domains.length > 0 && (
               <div
                 onClick={() => setOpenModal('domainAD')}
-                className="px-3 py-1.5 bg-cyan-50 dark:bg-cyan-900/30 border border-cyan-300 dark:border-cyan-700 rounded-md text-sm cursor-pointer transition-all hover:bg-cyan-100 dark:hover:bg-cyan-900/50 flex flex-col items-center"
+                title={domains[0]['Domain Name'] || undefined}
+                className="min-w-[90px] px-3 py-1.5 bg-cyan-50 dark:bg-cyan-900/30 border border-cyan-300 dark:border-cyan-700 rounded-md text-sm cursor-pointer transition-all hover:bg-cyan-100 dark:hover:bg-cyan-900/50 flex flex-col items-center"
               >
                 <span className="text-cyan-600 dark:text-cyan-400 font-medium text-xs">Domain:</span>
-                <span className="text-cyan-800 dark:text-cyan-200 font-semibold">{domains[0]['Domain Name'] || '-'}</span>
+                <span className="max-w-full truncate text-cyan-800 dark:text-cyan-200 font-semibold">{domains[0]['Domain Name'] || '-'}</span>
                 {domains[0]['Alt Domain'] && (
-                  <span className="text-cyan-600 dark:text-cyan-400 text-xs">({domains[0]['Alt Domain']})</span>
+                  <span className="max-w-full truncate text-cyan-600 dark:text-cyan-400 text-xs">({domains[0]['Alt Domain']})</span>
                 )}
               </div>
             )}
@@ -999,19 +1001,19 @@ export default function DashboardPage() {
 
             {/* Client Phone Number */}
             {selectedClient && phoneNumbers.length > 0 && (
-              <div className="px-2.5 py-1 bg-green-50 dark:bg-green-900/30 border border-green-300 dark:border-green-700 rounded-md text-sm flex flex-col items-center">
+              <div className="shrink-0 whitespace-nowrap px-2.5 py-1 bg-green-50 dark:bg-green-900/30 border border-green-300 dark:border-green-700 rounded-md text-sm hidden min-[1100px]:flex flex-col items-center">
                 <span className="text-green-600 dark:text-green-400 font-medium text-xs">{phoneNumbers[0].Name || 'Phone'}:</span>
                 <a href={`tel:${phoneNumbers[0].Number}`} className="text-green-800 dark:text-green-200 font-semibold hover:underline">{phoneNumbers[0].Number}</a>
               </div>
             )}
             {/* Navigation Buttons */}
             {selectedClient && (
-              <div className="flex gap-1 ml-2 border-l border-gray-300 dark:border-gray-600 pl-2">
+              <div className="flex flex-1 gap-1 ml-2 border-l border-gray-300 dark:border-gray-600 pl-2">
                 {/* Guacamole Button - Opens URL from GuacamoleHosts */}
                 {guacamoleHosts.length > 0 && guacamoleHosts[0]?.['Cloud Name'] && (
                   <button
                     onClick={() => window.open(guacamoleHosts[0]['Cloud Name'], '_blank')}
-                    className="px-2 py-1 border border-blue-500 rounded-md bg-blue-500 text-white cursor-pointer text-xs font-medium transition-all hover:bg-blue-600"
+                    className="shrink-0 whitespace-nowrap px-2 py-1 border border-blue-500 rounded-md bg-blue-500 text-white cursor-pointer text-xs font-medium transition-all hover:bg-blue-600"
                     title={`Open ${guacamoleHosts[0]['Cloud Name'] || 'Guacamole'}`}
                   >
                     Guac
@@ -1021,7 +1023,7 @@ export default function DashboardPage() {
                 {guacamoleImport.length > 0 && (
                   <button
                     onClick={downloadGuacamoleImport}
-                    className="px-2 py-1 border border-blue-500 rounded-md bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-300 cursor-pointer text-xs font-medium transition-all hover:bg-blue-50 dark:hover:bg-gray-600"
+                    className="shrink-0 whitespace-nowrap px-2 py-1 border border-blue-500 rounded-md bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-300 cursor-pointer text-xs font-medium transition-all hover:bg-blue-50 dark:hover:bg-gray-600"
                     title={`Download ${guacamoleImport.length} connection(s) as a Guacamole 1.6.0 import file (contains passwords; delete after import)`}
                   >
                     Guac Export
@@ -1029,91 +1031,39 @@ export default function DashboardPage() {
                 )}
                 <button
                   onClick={() => window.open('http://192.168.203.241:6029/attendance', '_blank')}
-                  className="px-2 py-1 border border-blue-500 rounded-md bg-blue-500 text-white cursor-pointer text-xs font-medium transition-all hover:bg-blue-600"
+                  className="shrink-0 whitespace-nowrap px-2 py-1 border border-blue-500 rounded-md bg-blue-500 text-white cursor-pointer text-xs font-medium transition-all hover:bg-blue-600"
                   title="Open Attendance"
                 >
                   Attend
                 </button>
-                <button
-                  onClick={() => setOpenModal('misc')}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  Misc
-                </button>
-                <button
-                  onClick={() => setOpenModal('devices')}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  Dev
-                </button>
-                <button
-                  onClick={() => setOpenModal('vms')}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  VMs
-                </button>
-                <button
-                  onClick={() => setOpenModal('emails')}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  Email
-                </button>
-                <button
-                  onClick={() => setOpenModal('servicesModal')}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  Svc
-                </button>
-                <button
-                  onClick={() => setOpenModal('usersModal')}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  Users
-                </button>
-                <button
-                  onClick={() => setOpenModal('workstationsRaw')}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  WS
-                </button>
-                <button
-                  onClick={() => setOpenModal('websitesModal')}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  Sites
-                </button>
-                <button
-                  onClick={() => setOpenModal('camerasModal')}
-                  title="Cameras"
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  Cam
-                </button>
-                <button
-                  onClick={() => setOpenModal('licensesModal')}
-                  title="Licenses"
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
-                >
-                  Lic
-                </button>
-                <button
-                  onClick={() => setOpenModal('phoneListModal')}
-                  disabled={!phoneList.available}
-                  title={phoneList.available ? 'Phone system user list' : 'No phone list for this client'}
-                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white dark:disabled:hover:bg-gray-700"
-                >
-                  {phoneList.available ? 'Phones' : 'N/A'}
-                </button>
-                <button
-                  onClick={() => setOpenModal('reports')}
-                  className="px-2 py-1 border border-purple-500 dark:border-purple-500 rounded-md bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 cursor-pointer text-xs font-medium transition-all hover:bg-purple-100 dark:hover:bg-purple-900/50"
-                >
-                  Reports
-                </button>
+                {/* Tabs move into More from the end of this list as space runs out (TASK-011) */}
+                <OverflowTabs
+                  onSelect={setOpenModal}
+                  tabs={[
+                    { id: 'reports', label: 'Reports', menuLabel: 'Reports', accent: true },
+                    { id: 'misc', label: 'Misc', menuLabel: 'Misc' },
+                    { id: 'emails', label: 'Email', menuLabel: 'Email' },
+                    { id: 'usersModal', label: 'Users', menuLabel: 'Users' },
+                    {
+                      id: 'phoneListModal',
+                      label: phoneList.available ? 'Phones' : 'N/A',
+                      menuLabel: 'Phones',
+                      title: phoneList.available ? 'Phone system user list' : 'No phone list for this client',
+                      disabled: !phoneList.available,
+                    },
+                    { id: 'devices', label: 'Dev', menuLabel: 'Devices' },
+                    { id: 'vms', label: 'VMs', menuLabel: 'VMs' },
+                    { id: 'servicesModal', label: 'Svc', menuLabel: 'Services' },
+                    { id: 'workstationsRaw', label: 'WS', menuLabel: 'Workstations' },
+                    { id: 'websitesModal', label: 'Sites', menuLabel: 'Websites / DNS' },
+                    { id: 'licensesModal', label: 'Lic', menuLabel: 'Licenses' },
+                    { id: 'camerasModal', label: 'Cam', menuLabel: 'Cameras' },
+                  ]}
+                />
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2 relative">
+          <div className="flex items-center gap-2 relative shrink-0 ml-3">
             <div className="relative">
               <button
                 onClick={() => setClientsMenuOpen(prev => !prev)}

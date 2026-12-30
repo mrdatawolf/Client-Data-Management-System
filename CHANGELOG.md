@@ -6,6 +6,8 @@ All notable changes to the Client Data Management System will be documented in t
 
 ### Added
 
+- **More** dashboard menu (TASK-011): header tabs that do not fit the window move
+  into a dropdown, least-used first. Tabs were reordered to match.
 - **Cam** dashboard button (TASK-010): shows the selected client's cameras from
   the `cameras_external` table, with search, add, edit, copy, and archive.
 - **Lic** dashboard button (TASK-009): shows the selected client's licenses
