@@ -25,6 +25,7 @@ const DEFAULT_SORTS: Record<string, SortConfig> = {
   devices: { key: 'IP address', direction: 'asc' },
   emails: { key: 'Email', direction: 'asc' },
   servicesModal: { key: 'Service', direction: 'asc' },
+  camerasModal: { key: 'Name', direction: 'asc' },
   usersModal: { key: 'Login', direction: 'asc' },
   domainAD: { key: 'IP address', direction: 'asc' },
   workstations: { key: 'IP Address', direction: 'asc' },
@@ -1082,6 +1083,13 @@ export default function DashboardPage() {
                   Sites
                 </button>
                 <button
+                  onClick={() => setOpenModal('camerasModal')}
+                  title="Cameras"
+                  className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
+                >
+                  Cam
+                </button>
+                <button
                   onClick={() => setOpenModal('licensesModal')}
                   title="Licenses"
                   className="px-2 py-1 border border-gray-500 dark:border-gray-500 rounded-md bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 cursor-pointer text-xs font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-600"
@@ -1998,6 +2006,38 @@ export default function DashboardPage() {
       </FullPageModal>
 
       <FullPageModal
+        isOpen={openModal === 'camerasModal'}
+        onClose={() => setOpenModal(null)}
+        title="Cameras"
+      >
+        <DataTable
+          data={cameras}
+          columns={[
+            { key: 'Name', label: 'Name', sortable: true },
+            { key: 'Vendor', label: 'Vendor', sortable: true },
+            { key: 'Model', label: 'Model', sortable: true },
+            { key: 'IP', label: 'IP', type: 'ip', sortable: true },
+            { key: 'Host NVR', label: 'Host NVR', sortable: true },
+            { key: 'Howto Connect', label: 'How to Connect', sortable: true },
+            { key: 'Login', label: 'Login', sortable: true },
+            { key: 'Password', label: 'Password', type: 'password', sortable: false },
+            { key: 'Notes', label: 'Notes', sortable: true },
+            { key: 'Notes 2', label: 'Notes 2', sortable: true },
+          ]}
+          enablePasswordMasking={true}
+          enableSearch={true}
+          enableExport={true}
+          tableId="camerasModal"
+          defaultSort={getSortConfig('camerasModal')}
+          onSortChange={handleSortChange}
+          editable={true}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('cameras', row, columnKey, newValue, ['Client', 'Name'])}
+          onAdd={() => setAddModalType('cameras')}
+          onInactivate={(row) => handleInactivate('cameras', row, ['Client', 'Name'])}
+        />
+      </FullPageModal>
+
+      <FullPageModal
         isOpen={openModal === 'licensesModal'}
         onClose={() => setOpenModal(null)}
         title={`Licenses - ${selectedClient}`}
@@ -2853,6 +2893,26 @@ export default function DashboardPage() {
           disabledReason: "Requires whois.exe (winget install Microsoft.Sysinternals.Whois)",
           onClick: handleWhoisLookup,
         }}
+      />
+
+      <AddRecordModal
+        isOpen={addModalType === 'cameras'}
+        onClose={() => setAddModalType(null)}
+        title="Add Camera"
+        fields={[
+          { key: 'Client', label: 'Client', autoFill: true, defaultValue: selectedClient },
+          { key: 'Name', label: 'Name', required: true },
+          { key: 'Vendor', label: 'Vendor' },
+          { key: 'Model', label: 'Model' },
+          { key: 'IP', label: 'IP' },
+          { key: 'Host NVR', label: 'Host NVR' },
+          { key: 'Howto Connect', label: 'How to Connect' },
+          { key: 'Login', label: 'Login' },
+          { key: 'Password', label: 'Password', type: 'password' },
+          { key: 'Notes', label: 'Notes', type: 'textarea' },
+          { key: 'Notes 2', label: 'Notes 2', type: 'textarea' },
+        ]}
+        onSave={(data) => handleAddRecord('cameras', data)}
       />
 
       <AddRecordModal

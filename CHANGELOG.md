@@ -6,6 +6,8 @@ All notable changes to the Client Data Management System will be documented in t
 
 ### Added
 
+- **Cam** dashboard button (TASK-010): shows the selected client's cameras from
+  the `cameras_external` table, with search, add, edit, copy, and archive.
 - **Lic** dashboard button (TASK-009): shows the selected client's licenses
   grouped by vendor, then product, with search, add, edit, copy, and archive.
   Requires the `licenses` table in BTClientDataAPI.
