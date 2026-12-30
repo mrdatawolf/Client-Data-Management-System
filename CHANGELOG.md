@@ -4,6 +4,29 @@ All notable changes to the Client Data Management System will be documented in t
 
 ## [Unreleased]
 
+Requires BTClientDataAPI with `external_info.internal_ip`, `containers.host` and
+`licenses.quantity`.
+
+### Changed
+
+- **Licenses** (TASK-014): Product is required, License is optional, and Quantity
+  is new. Products without a license are listed under their product, and product
+  headers show the total quantity.
+- **Internal IP** (TASK-012): firewalls and routers store their own internal IP.
+  It is no longer guessed from Core, and editing it no longer changes Core.
+- **Recorded facts only** (TASK-013):
+  - Workstation location shows "Multiple" when its users differ and "-" when it
+    has no user. It is editable only with exactly one user.
+  - Containers and daemons without a recorded host show as unassigned.
+  - Host CPU and RAM totals count recorded VM values only. The
+    `NEXT_PUBLIC_*_DEFAULT_CORES`, `*_DEFAULT_RAM` and `*_OS_RAM` settings are gone.
+  - The MFA report separates "Not enabled" from "Not recorded".
+
+### Fixed
+
+- Host Resources report now finds hosts entered by IP address or in different
+  capitalization (TASK-013).
+
 ### Added
 
 - **More** dashboard menu (TASK-011): header tabs that do not fit the window move

@@ -12,6 +12,9 @@ import { AddRecordModal } from "@/components/AddRecordModal";
 import { useTheme } from "@/hooks/useTheme";
 import { PREFERENCE_KEYS, Theme } from "@/types/preferences";
 import type { License } from "@/types/data";
+import { groupByHost, recordedNumber } from "@/lib/hosts";
+import { prepareLicense } from "@/lib/license-quantity";
+import { groupByMfa } from "@/lib/recorded-facts";
 import { buildGuacamoleImport, guacamoleImportFileName } from "@/lib/guacamole-export";
 
 const CLIENT_STORAGE_KEY = "selectedClient";
@@ -145,6 +148,13 @@ export default function DashboardPage() {
   const sortedCoreInfra = useMemo(() => sortByIP(coreInfra, 'IP address'), [coreInfra, sortByIP]);
   const sortedWorkstationsUsers = useMemo(() => sortByIP(workstationsUsers, 'ipAddress'), [workstationsUsers, sortByIP]);
   const sortedExternalInfo = useMemo(() => sortByIP(externalInfo, 'IntIP'), [externalInfo, sortByIP]);
+
+  // Report data
+  const mfaGroups = useMemo(() => groupByMfa(emails), [emails]);
+  const activeVmHosts = useMemo(
+    () => groupByHost(coreInfra, vms.filter(v => v.Active === 1 || v.Active === '1' || v.Active === undefined)),
+    [coreInfra, vms]
+  );
 
   // TASK-008: Guacamole 1.6.0 batch-import connections for the selected client
   const guacamoleImport = useMemo(
@@ -360,8 +370,8 @@ export default function DashboardPage() {
         'Login': row._userLogin,
       };
 
-      if (!row._userLogin) {
-        alert('Cannot edit user fields - no user is assigned to this workstation.');
+      if (row.userCount !== 1) {
+        alert('Cannot edit user fields - this workstation does not have exactly one user.');
         return false;
       }
     } else {
@@ -399,68 +409,6 @@ export default function DashboardPage() {
     }
   }, [fetchClientData]);
 
-  // Handle externalInfo cell edit - routes IntIP to Core file
-  const handleExternalInfoEdit = useCallback(async (
-    row: any,
-    columnKey: string,
-    newValue: any
-  ): Promise<boolean> => {
-    let fileKey: string;
-    let excelColumnKey: string;
-    let rowIdentifier: Record<string, any>;
-
-    if (columnKey === 'IntIP') {
-      if (!row._coreName) {
-        alert('Cannot edit Internal IP - no matching core infrastructure item found.');
-        return false;
-      }
-      fileKey = 'core';
-      excelColumnKey = 'IP address';
-      rowIdentifier = {
-        'Client': row._coreClient,
-        'Name': row._coreName,
-      };
-    } else {
-      fileKey = 'externalInfo';
-      excelColumnKey = columnKey;
-      rowIdentifier = {
-        'Client': row.Client,
-        'SubName': row.SubName,
-        'Device Type': row['Device Type'],
-      };
-    }
-
-    try {
-      const response = await fetch('/api/data/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'updateCell',
-          fileKey,
-          apiId: columnKey === 'IntIP' ? row._coreApiId : row._apiId,
-          rowIdentifier,
-          columnKey: excelColumnKey,
-          newValue,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        alert(`Failed to save: ${result.error}`);
-        return false;
-      }
-    } catch (error) {
-      console.error('Failed to save edit:', error);
-      alert('Failed to save changes. Please try again.');
-      return false;
-    }
-  }, [fetchClientData]);
-
-  // Handle adding a new record
   const handleAddRecord = useCallback(async (
     fileKey: string,
     rowData: Record<string, any>
@@ -1520,7 +1468,8 @@ export default function DashboardPage() {
           data={workstationsUsers}
           columns={[
             { key: 'computerName', label: 'Computer Name', sortable: true },
-            { key: 'location', label: 'Location', sortable: true },
+            // The location belongs to the user, so it is editable only when there is exactly one
+            { key: 'location', label: 'Location', sortable: true, editable: (row) => row.userCount === 1 },
             { key: 'userDisplay', label: 'Users', sortable: true, editable: false },
             { key: 'username', label: 'Primary User', sortable: true, editable: false },
             { key: 'ipAddress', label: 'IP Address', type: 'ip', sortable: true },
@@ -1607,7 +1556,7 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('externalInfo')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={handleExternalInfoEdit}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('externalInfo', row, columnKey, newValue, ['Client', 'SubName', 'Device Type'])}
           onAdd={() => setAddModalType('externalInfo')}
           onInactivate={(row) => handleInactivate('externalInfo', row, ['Client', 'SubName', 'Device Type'])}
         />
@@ -2423,15 +2372,15 @@ export default function DashboardPage() {
               <div className="space-y-6">
                 <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
                   <h3 className="text-lg font-semibold text-blue-800 dark:text-blue-300 mb-2">MFA Status Report</h3>
-                  <p className="text-sm text-blue-600 dark:text-blue-400">Email accounts grouped by MFA enrollment status.</p>
+                  <p className="text-sm text-blue-600 dark:text-blue-400">Active email accounts grouped by their recorded MFA value.</p>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4">
                     <h4 className="font-semibold text-green-700 dark:text-green-300 mb-2">
-                      ✓ MFA Enabled ({emails.filter(e => (e.Active === 1 || e.Active === '1' || e.Active === undefined) && (e['MFA or Ignore'] === 1 || e['MFA or Ignore'] === '1')).length})
+                      MFA enabled or ignored ({mfaGroups.enabledOrIgnored.length})
                     </h4>
                     <div className="max-h-64 overflow-auto text-sm">
-                      {emails.filter(e => (e.Active === 1 || e.Active === '1' || e.Active === undefined) && (e['MFA or Ignore'] === 1 || e['MFA or Ignore'] === '1')).map((email, i) => (
+                      {mfaGroups.enabledOrIgnored.map((email, i) => (
                         <div key={i} className="py-1 border-b border-green-100 dark:border-green-800 last:border-0 text-gray-900 dark:text-gray-100">
                           {email.Email}
                         </div>
@@ -2440,26 +2389,33 @@ export default function DashboardPage() {
                   </div>
                   <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
                     <h4 className="font-semibold text-red-700 dark:text-red-300 mb-2">
-                      ✗ MFA Not Enabled ({emails.filter(e => (e.Active === 1 || e.Active === '1' || e.Active === undefined) && (e['MFA or Ignore'] === 0 || e['MFA or Ignore'] === '0' || !e['MFA or Ignore'])).length})
+                      Not enabled ({mfaGroups.notEnabled.length})
                     </h4>
                     <div className="max-h-64 overflow-auto text-sm">
-                      {emails.filter(e => (e.Active === 1 || e.Active === '1' || e.Active === undefined) && (e['MFA or Ignore'] === 0 || e['MFA or Ignore'] === '0' || !e['MFA or Ignore'])).map((email, i) => (
+                      {mfaGroups.notEnabled.map((email, i) => (
                         <div key={i} className="py-1 border-b border-red-100 dark:border-red-800 last:border-0 text-gray-900 dark:text-gray-100">
                           {email.Email}
                         </div>
                       ))}
-                      {emails.filter(e => (e.Active === 1 || e.Active === '1' || e.Active === undefined) && (e['MFA or Ignore'] === 0 || e['MFA or Ignore'] === '0' || !e['MFA or Ignore'])).length === 0 && (
-                        <p className="text-green-600 dark:text-green-400">✓ All active accounts have MFA</p>
-                      )}
+                    </div>
+                  </div>
+                  <div className="bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+                    <h4 className="font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                      Not recorded ({mfaGroups.notRecorded.length})
+                    </h4>
+                    <div className="max-h-64 overflow-auto text-sm">
+                      {mfaGroups.notRecorded.map((email, i) => (
+                        <div key={i} className="py-1 border-b border-gray-200 dark:border-gray-700 last:border-0 text-gray-900 dark:text-gray-100">
+                          {email.Email}
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
                 <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
                   <div className="flex items-center gap-4">
-                    <div className="text-3xl font-bold text-blue-600 dark:text-blue-400">
-                      {emails.length > 0 ? Math.round((emails.filter(e => (e.Active === 1 || e.Active === '1' || e.Active === undefined) && (e['MFA or Ignore'] === 1 || e['MFA or Ignore'] === '1')).length / emails.filter(e => e.Active === 1 || e.Active === '1' || e.Active === undefined).length) * 100) : 0}%
-                    </div>
-                    <div className="text-gray-600 dark:text-gray-400">of active email accounts have MFA enabled</div>
+                    <div className="text-3xl font-bold text-blue-600 dark:text-blue-400">{mfaGroups.percent}%</div>
+                    <div className="text-gray-600 dark:text-gray-400">of active email accounts are recorded as MFA enabled or ignored</div>
                   </div>
                 </div>
               </div>
@@ -2526,60 +2482,44 @@ export default function DashboardPage() {
               <div className="space-y-6">
                 <div className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 rounded-lg p-4">
                   <h3 className="text-lg font-semibold text-emerald-800 dark:text-emerald-300 mb-2">Host Resource Allocation</h3>
-                  <p className="text-sm text-emerald-600 dark:text-emerald-400">CPU and RAM allocation across hypervisor hosts.</p>
+                  <p className="text-sm text-emerald-600 dark:text-emerald-400">CPU and RAM recorded on active VMs, compared with the recorded host capacity.</p>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {(() => {
-                    // Group VMs by host and calculate resources
-                    const hostResources: Record<string, { vms: number; cores: number; ram: number; hostCores?: number; hostRam?: number }> = {};
-                    vms.filter(v => v.Active === 1 || v.Active === '1' || v.Active === undefined).forEach(vm => {
-                      const host = vm.Host || 'Unknown';
-                      if (!hostResources[host]) {
-                        const hostInfo = coreInfra.find(c => c.Name === host);
-                        hostResources[host] = {
-                          vms: 0,
-                          cores: 0,
-                          ram: 0,
-                          hostCores: hostInfo?.Cores,
-                          hostRam: hostInfo?.['Ram (GB)']
-                        };
-                      }
-                      hostResources[host].vms++;
-                      hostResources[host].cores += parseInt(String(vm['Assigned cores'] || 0), 10);
-                      hostResources[host].ram += vm['Startup memory (GB)'] || 0;
-                    });
-                    return Object.entries(hostResources).map(([host, data]) => (
-                      <div key={host} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
-                        <h4 className="font-semibold text-gray-700 dark:text-gray-300 mb-3">{host}</h4>
+                  {activeVmHosts.map((group) => {
+                    const hostCores = recordedNumber(group.hostInfo?.Cores);
+                    const hostRam = recordedNumber(group.hostInfo?.['Ram (GB)']);
+                    return (
+                      <div key={group.key} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+                        <h4 className="font-semibold text-gray-700 dark:text-gray-300 mb-3">{group.label}</h4>
                         <div className="space-y-2 text-sm">
                           <div className="flex justify-between">
                             <span className="text-gray-500 dark:text-gray-400">VMs:</span>
-                            <span className="text-gray-900 dark:text-gray-100 font-medium">{data.vms}</span>
+                            <span className="text-gray-900 dark:text-gray-100 font-medium">{group.vms.length}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-gray-500 dark:text-gray-400">Allocated Cores:</span>
+                            <span className="text-gray-500 dark:text-gray-400">VM cores:</span>
                             <span className="text-gray-900 dark:text-gray-100 font-medium">
-                              {data.cores}{data.hostCores ? ` / ${data.hostCores}` : ''}
+                              {group.vmCores}{hostCores ? ` / ${hostCores}` : ''}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-gray-500 dark:text-gray-400">Allocated RAM:</span>
+                            <span className="text-gray-500 dark:text-gray-400">VM RAM:</span>
                             <span className="text-gray-900 dark:text-gray-100 font-medium">
-                              {data.ram} GB{data.hostRam ? ` / ${data.hostRam} GB` : ''}
+                              {group.vmRam} GB{hostRam ? ` / ${hostRam} GB` : ''}
                             </span>
                           </div>
-                          {data.hostCores && (
+                          {hostCores && (
                             <div className="mt-2 bg-gray-100 dark:bg-gray-700 rounded-full h-2">
                               <div
-                                className={`h-2 rounded-full ${data.cores / data.hostCores > 0.9 ? 'bg-red-500' : data.cores / data.hostCores > 0.7 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                                style={{ width: `${Math.min(100, (data.cores / data.hostCores) * 100)}%` }}
+                                className={`h-2 rounded-full ${group.vmCores / hostCores > 0.9 ? 'bg-red-500' : group.vmCores / hostCores > 0.7 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                style={{ width: `${Math.min(100, (group.vmCores / hostCores) * 100)}%` }}
                               />
                             </div>
                           )}
                         </div>
                       </div>
-                    ));
-                  })()}
+                    );
+                  })}
                   {vms.length === 0 && (
                     <p className="text-gray-400 dark:text-gray-500 italic col-span-full text-center py-8">No VM data available</p>
                   )}
@@ -2753,6 +2693,7 @@ export default function DashboardPage() {
           { key: 'SubName', label: 'Location', required: true },
           { key: 'Device Type', label: 'Device Type', required: true },
           { key: 'Connection Type', label: 'Connection Type' },
+          { key: 'IntIP', label: 'Internal IP', type: 'ip' },
           { key: 'IP address', label: 'External IP', type: 'ip' },
           { key: 'Port', label: 'Port', type: 'number' },
           { key: 'Username', label: 'Username' },
@@ -2868,17 +2809,19 @@ export default function DashboardPage() {
       <AddRecordModal
         isOpen={addModalType === 'licenses'}
         onClose={() => setAddModalType(null)}
-        title="Add License"
+        title="Add Product or License"
         fields={[
           { key: 'Client', label: 'Client', autoFill: true, defaultValue: selectedClient },
           { key: 'Vendor', label: 'Vendor', defaultValue: licensePrefill.vendor },
-          { key: 'Product', label: 'Product', defaultValue: licensePrefill.product },
-          { key: 'License', label: 'License', required: true },
+          { key: 'Product', label: 'Product', required: true, defaultValue: licensePrefill.product },
+          { key: 'License', label: 'License' },
+          // Text, because AddRecordModal turns a cleared number field into 0
+          { key: 'Quantity', label: 'Quantity' },
           { key: 'Note 1', label: 'Note 1' },
           { key: 'Note 2', label: 'Note 2' },
           { key: 'Note 3', label: 'Note 3' },
         ]}
-        onSave={(data) => handleAddRecord('licenses', data)}
+        onSave={async (data) => handleAddRecord('licenses', prepareLicense(data))}
       />
 
       <AddRecordModal

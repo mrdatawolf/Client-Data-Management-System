@@ -1,25 +1,30 @@
+import { parseQuantity } from "@/lib/license-quantity";
 import type { License } from "@/types/data";
 
 export interface ProductGroup {
   /** Unique across all vendors; safe for React keys and expanded-state sets */
   key: string;
-  /** Trimmed product name; empty when the licenses have none */
+  /** Trimmed product name; empty when the records have none */
   product: string;
   label: string;
+  /** Every record for the product, with or without a license */
   licenses: License[];
+  /** Records that have a license */
+  licenseCount: number;
+  /** Sum of recorded quantities; null when none is recorded */
+  quantity: number | null;
 }
 
 export interface VendorGroup {
   key: string;
-  /** Trimmed vendor name; empty when the licenses have none */
+  /** Trimmed vendor name; empty when the records have none */
   vendor: string;
   label: string;
-  count: number;
   products: ProductGroup[];
 }
 
 const SEARCH_FIELDS = [
-  "Vendor", "Product", "License", "Note 1", "Note 2", "Note 3",
+  "Vendor", "Product", "License", "Quantity", "Note 1", "Note 2", "Note 3",
 ] as const;
 
 const text = (value: unknown): string => (value == null ? "" : String(value).trim());
@@ -38,7 +43,7 @@ function compareNames(a: string, b: string): number {
   return a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
 }
 
-/** Group licenses by vendor, then product, keeping only those matching `search`. */
+/** Group license records by vendor, then product, keeping only those matching `search`. */
 export function groupLicenses(licenses: License[], search = ""): VendorGroup[] {
   const query = normalize(search);
   const vendors = new Map<string, { vendor: string; products: Map<string, ProductGroup> }>();
@@ -59,10 +64,13 @@ export function groupLicenses(licenses: License[], search = ""): VendorGroup[] {
     let product = vendor.products.get(pKey);
     if (!product) {
       const name = text(license.Product);
-      product = { key: pKey, product: name, label: name || "No product", licenses: [] };
+      product = { key: pKey, product: name, label: name || "No product", licenses: [], licenseCount: 0, quantity: null };
       vendor.products.set(pKey, product);
     }
     product.licenses.push(license);
+    if (text(license.License)) product.licenseCount += 1;
+    const quantity = parseQuantity(license.Quantity);
+    if (quantity) product.quantity = (product.quantity ?? 0) + quantity;
   }
 
   return [...vendors.entries()]
@@ -72,7 +80,6 @@ export function groupLicenses(licenses: License[], search = ""): VendorGroup[] {
         key,
         vendor,
         label: vendor || "No vendor",
-        count: sorted.reduce((total, product) => total + product.licenses.length, 0),
         products: sorted,
       };
     })

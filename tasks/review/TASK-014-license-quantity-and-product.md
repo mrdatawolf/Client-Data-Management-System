@@ -1,7 +1,7 @@
 # TASK-014: License quantity and products without a license
 
 Owner role: Implementer
-Assigned agent:
+Assigned agent: Claude Code
 Proposed by: Patrick (request in chat)
 Proposed date: 2026-12-30
 Approved by: Patrick
@@ -100,7 +100,28 @@ Resolved by BTClientDataAPI TASK-007.
 
 ## Implementation handoff
 
-Not started.
+Implemented 2026-12-30 by Claude Code. **Not ready to release: see Blocker.**
+
+### Changes
+
+- `src/lib/license-quantity.ts`: the Product and Quantity rules, shared by the add
+  form and inline editing.
+- `src/lib/license-groups.ts`, `src/components/LicensesView.tsx` and the add form:
+  quantity, totals and records without a license.
+
+### Validation
+
+- Lint and type checks are clean. All 81 tests pass on Node 24.16. On Node 26, 13
+  existing auth tests fail because `better-sqlite3` was built for another version.
+- Headless Chromium against the BTClientDataAPI code at 72d23d1, on a synthetic
+  database. A temporary proxy supplied the API credential, because CDMS does not
+  send one yet. Nothing was written to the live API.
+- Checked add, rejected values, inline edit, clearing quantity, moving a record,
+  search, archive, and light and dark themes.
+
+### Assumptions
+
+- During a search, header totals cover the matching records only.
 
 ## Review
 

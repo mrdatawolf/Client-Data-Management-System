@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { copyToClipboard } from "@/lib/clipboard";
+import { groupByHost, recordedNumber } from "@/lib/hosts";
 
 interface VM {
   Name: string;
@@ -56,25 +57,6 @@ interface CoreInfrastructure {
   "Web?"?: number;
 }
 
-// Resource defaults (can be overridden via environment variables)
-const CONTAINER_DEFAULT_CORES = parseInt(process.env.NEXT_PUBLIC_CONTAINER_DEFAULT_CORES || "0", 10);
-const CONTAINER_DEFAULT_RAM = parseInt(process.env.NEXT_PUBLIC_CONTAINER_DEFAULT_RAM || "1", 10);
-const DAEMON_DEFAULT_CORES = parseInt(process.env.NEXT_PUBLIC_DAEMON_DEFAULT_CORES || "1", 10);
-const DAEMON_DEFAULT_RAM = parseInt(process.env.NEXT_PUBLIC_DAEMON_DEFAULT_RAM || "2", 10);
-
-// OS overhead for host RAM (Windows uses more than Linux/other)
-const WINDOWS_OS_RAM = parseInt(process.env.NEXT_PUBLIC_WINDOWS_OS_RAM || "4", 10);
-const OTHER_OS_RAM = parseInt(process.env.NEXT_PUBLIC_OTHER_OS_RAM || "1", 10);
-
-// Helper to detect if a host is running Windows
-const isWindowsHost = (hostInfo: CoreInfrastructure | null): boolean => {
-  if (!hostInfo) return false;
-  const desc = (hostInfo.Description || "").toLowerCase();
-  const name = (hostInfo.Name || "").toLowerCase();
-  const notes = (hostInfo.Notes || "").toLowerCase();
-  return desc.includes("windows") || name.includes("windows") || notes.includes("hyper-v") || notes.includes("hyperv");
-};
-
 interface HostGroupedViewProps {
   vms: VM[];
   containers: Container[];
@@ -90,31 +72,8 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
   const [selectedHost, setSelectedHost] = useState<CoreInfrastructure | null>(null);
   const [showPasswords, setShowPasswords] = useState<Set<string>>(new Set());
 
-  // Helper to get IP prefix (first 3 octets)
-  const getIpPrefix = (ip: string): string => {
-    if (!ip) return "";
-    const parts = ip.split(".");
-    if (parts.length >= 3) {
-      return `${parts[0]}.${parts[1]}.${parts[2]}`;
-    }
-    return ip;
-  };
-
-  // Group type with resource calculations
-  interface HostGroup {
-    vms: VM[];
-    containers: Container[];
-    daemons: Daemon[];
-    hostInfo: CoreInfrastructure | null;
-    allocatedCores: number;
-    allocatedRam: number;
-    osOverheadRam: number; // RAM used by host OS
-  }
-
   // Group VMs, Containers, and Daemons by host
   const groupedData = useMemo(() => {
-    const groups: Record<string, HostGroup> = {};
-
     // Filter by search term
     const filteredVMs = vms.filter(vm =>
       !searchTerm ||
@@ -126,6 +85,7 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
     const filteredContainers = containers.filter(c =>
       !searchTerm ||
       c.Name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      c.Host?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       c.IP?.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
@@ -136,152 +96,21 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
       d.IP?.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
-    // Build a map of host IPs to host names for matching
-    const hostIpToName: Record<string, string> = {};
-    const hostPrefixToName: Record<string, string> = {};
-
-    // Helper to create a new group
-    const createGroup = (hostName: string): HostGroup => {
-      const hostInfo = coreInfra.find(h =>
-        h.Name?.toLowerCase() === hostName.toLowerCase() ||
-        h["IP address"] === hostName
-      ) || null;
-      // Calculate OS overhead based on host type
-      const osOverheadRam = isWindowsHost(hostInfo) ? WINDOWS_OS_RAM : OTHER_OS_RAM;
-      return { vms: [], containers: [], daemons: [], hostInfo, allocatedCores: 0, allocatedRam: 0, osOverheadRam };
-    };
-
-    // Group VMs by host and build host IP mappings
-    filteredVMs.forEach(vm => {
-      const hostName = vm.Host || "Unknown Host";
-      if (!groups[hostName]) {
-        groups[hostName] = createGroup(hostName);
-        const hostInfo = groups[hostName].hostInfo;
-
-        // Map host IP to host name for container/daemon matching
-        if (hostInfo?.["IP address"]) {
-          hostIpToName[hostInfo["IP address"]] = hostName;
-          hostPrefixToName[getIpPrefix(hostInfo["IP address"])] = hostName;
-        }
-        // Also map if host name itself looks like an IP
-        if (hostName.match(/^\d+\.\d+\.\d+\.\d+$/)) {
-          hostIpToName[hostName] = hostName;
-          hostPrefixToName[getIpPrefix(hostName)] = hostName;
-        }
-      }
-      groups[hostName].vms.push(vm);
-    });
-
-    // Also check coreInfra for additional hosts that might not have VMs
-    coreInfra.forEach(host => {
-      if (host["IP address"]) {
-        const ip = host["IP address"];
-        if (!hostIpToName[ip]) {
-          hostIpToName[ip] = host.Name || ip;
-          hostPrefixToName[getIpPrefix(ip)] = host.Name || ip;
-        }
-      }
-    });
-
-    // Group containers - match to hosts by IP or IP prefix
-    filteredContainers.forEach(container => {
-      let matchedHost: string | null = null;
-
-      // 1. Check if container has explicit Host field
-      if (container.Host) {
-        matchedHost = container.Host;
-      }
-      // 2. Check if container IP directly matches a host IP
-      else if (container.IP && hostIpToName[container.IP]) {
-        matchedHost = hostIpToName[container.IP];
-      }
-      // 3. Check if container IP prefix matches a host IP prefix (same subnet)
-      else if (container.IP) {
-        const containerPrefix = getIpPrefix(container.IP);
-        if (hostPrefixToName[containerPrefix]) {
-          matchedHost = hostPrefixToName[containerPrefix];
-        }
-      }
-      // 4. Check Grouping field - it might contain host info
-      else if (container.Grouping) {
-        const groupingLower = container.Grouping.toLowerCase();
-        for (const hostName of Object.keys(groups)) {
-          if (hostName.toLowerCase().includes(groupingLower) ||
-              groupingLower.includes(hostName.toLowerCase())) {
-            matchedHost = hostName;
-            break;
-          }
-        }
-      }
-
-      const hostName = matchedHost || "Unassigned Containers";
-      if (!groups[hostName]) {
-        groups[hostName] = createGroup(hostName);
-      }
-      groups[hostName].containers.push(container);
-    });
-
-    // Group daemons by host
-    filteredDaemons.forEach(daemon => {
-      let matchedHost: string | null = null;
-
-      // 1. Check if daemon has explicit Host field
-      if (daemon.Host) {
-        matchedHost = daemon.Host;
-      }
-      // 2. Check if daemon IP directly matches a host IP
-      else if (daemon.IP && hostIpToName[daemon.IP]) {
-        matchedHost = hostIpToName[daemon.IP];
-      }
-      // 3. Check if daemon IP prefix matches a host IP prefix
-      else if (daemon.IP) {
-        const daemonPrefix = getIpPrefix(daemon.IP);
-        if (hostPrefixToName[daemonPrefix]) {
-          matchedHost = hostPrefixToName[daemonPrefix];
-        }
-      }
-
-      const hostName = matchedHost || "Unassigned Daemons";
-      if (!groups[hostName]) {
-        groups[hostName] = createGroup(hostName);
-      }
-      groups[hostName].daemons.push(daemon);
-    });
-
-    // Calculate allocated resources for each host
-    Object.values(groups).forEach(group => {
-      // VMs: use actual values
-      group.vms.forEach(vm => {
-        const cores = parseInt(String(vm["Assigned cores"] || 0), 10);
-        const ram = vm["Startup memory (GB)"] || 0;
-        group.allocatedCores += cores;
-        group.allocatedRam += ram;
-      });
-
-      // Containers: use defaults
-      group.allocatedCores += group.containers.length * CONTAINER_DEFAULT_CORES;
-      group.allocatedRam += group.containers.length * CONTAINER_DEFAULT_RAM;
-
-      // Daemons: use defaults
-      group.allocatedCores += group.daemons.length * DAEMON_DEFAULT_CORES;
-      group.allocatedRam += group.daemons.length * DAEMON_DEFAULT_RAM;
-    });
-
-    return groups;
+    return groupByHost(coreInfra, filteredVMs, filteredContainers, filteredDaemons);
   }, [vms, containers, daemons, coreInfra, searchTerm]);
 
-  const toggleHost = (hostName: string) => {
+  const toggleHost = (key: string) => {
     const newExpanded = new Set(expandedHosts);
-    if (newExpanded.has(hostName)) {
-      newExpanded.delete(hostName);
+    if (newExpanded.has(key)) {
+      newExpanded.delete(key);
     } else {
-      newExpanded.add(hostName);
+      newExpanded.add(key);
     }
     setExpandedHosts(newExpanded);
   };
 
   const expandAll = () => {
-    setExpandedHosts(new Set(Object.keys(groupedData)));
+    setExpandedHosts(new Set(groupedData.map((group) => group.key)));
   };
 
   const collapseAll = () => {
@@ -335,18 +164,10 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
     return parts.reduce((acc, part) => acc * 256 + (parseInt(part, 10) || 0), 0);
   };
 
-  const sortedHosts = Object.keys(groupedData).sort((a, b) => {
-    // Put "Unknown Host" and "Unassigned Containers" at the end
-    if (a.includes("Unknown") || a.includes("Unassigned")) return 1;
-    if (b.includes("Unknown") || b.includes("Unassigned")) return -1;
-
-    // Sort by host IP address
-    const hostAInfo = groupedData[a].hostInfo;
-    const hostBInfo = groupedData[b].hostInfo;
-    const ipA = hostAInfo?.["IP address"] || '';
-    const ipB = hostBInfo?.["IP address"] || '';
-
-    return ipToNum(ipA) - ipToNum(ipB);
+  const sortedHosts = [...groupedData].sort((a, b) => {
+    // Records without a host go at the end
+    if (a.unassigned !== b.unassigned) return a.unassigned ? 1 : -1;
+    return ipToNum(a.hostInfo?.["IP address"] || "") - ipToNum(b.hostInfo?.["IP address"] || "");
   });
 
   return (
@@ -381,33 +202,29 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
           </button>
         )}
         <div className="text-[0.8125rem] text-gray-500 dark:text-gray-400">
-          {Object.keys(groupedData).length} hosts | {vms.length} VMs | {containers.length} containers | {daemons.length} daemons
+          {groupedData.filter((group) => !group.unassigned).length} hosts | {vms.length} VMs | {containers.length} containers | {daemons.length} daemons
         </div>
       </div>
 
       {/* Grouped List */}
       <div className="flex-1 overflow-auto">
-        {sortedHosts.map((hostName) => {
-          const group = groupedData[hostName];
-          const isExpanded = expandedHosts.has(hostName);
+        {sortedHosts.map((group) => {
+          const isExpanded = expandedHosts.has(group.key);
           const hostInfo = group.hostInfo;
-          const totalItems = group.vms.length + group.containers.length + group.daemons.length;
 
-          // Resource info - calculate available RAM after OS overhead
-          const hostCores = hostInfo?.Cores;
-          const hostRam = hostInfo?.["Ram (GB)"];
-          const availableRam = hostRam !== undefined ? hostRam - group.osOverheadRam : undefined;
-          const hasResourceInfo = hostCores !== undefined || hostRam !== undefined;
+          // Recorded capacity of the host
+          const hostCores = recordedNumber(hostInfo?.Cores);
+          const hostRam = recordedNumber(hostInfo?.["Ram (GB)"]);
 
           return (
             <div
-              key={hostName}
+              key={group.key}
               className="mb-3 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden"
             >
               {/* Host Header */}
               <div
                 className={`flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-750 transition-colors ${isExpanded ? 'border-b border-gray-200 dark:border-gray-700' : ''}`}
-                onClick={() => toggleHost(hostName)}
+                onClick={() => toggleHost(group.key)}
               >
                 <div className="flex items-center gap-3">
                   <span className={`text-base transition-transform duration-200 text-gray-600 dark:text-gray-400 ${isExpanded ? 'rotate-90' : ''}`}>
@@ -415,7 +232,7 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
                   </span>
                   <div>
                     <div className="font-semibold text-[0.9375rem] text-gray-900 dark:text-gray-100">
-                      {hostName}
+                      {group.label}
                     </div>
                     <div className="text-xs text-gray-500 dark:text-gray-400">
                       {hostInfo?.["IP address"] && `IP: ${hostInfo["IP address"]} | `}
@@ -423,25 +240,25 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
                     </div>
                   </div>
 
-                  {/* Resource allocation display */}
-                  {(group.allocatedCores > 0 || group.allocatedRam > 0) && (
+                  {/* Recorded VM totals against recorded host capacity */}
+                  {(group.vmCores > 0 || group.vmRam > 0) && (
                     <div className="flex gap-3 ml-4 px-2 py-1 bg-gray-100 dark:bg-gray-700 rounded text-[0.6875rem]">
-                      <div title="Allocated Cores">
-                        <span className="text-gray-500 dark:text-gray-400">Cores: </span>
-                        <span className={`font-semibold ${hostCores && group.allocatedCores > hostCores ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                          {group.allocatedCores}
+                      <div title="Total cores recorded on VMs / host cores">
+                        <span className="text-gray-500 dark:text-gray-400">VM cores: </span>
+                        <span className={`font-semibold ${hostCores && group.vmCores > hostCores ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                          {group.vmCores}
                         </span>
                         {hostCores !== undefined && (
                           <span className="text-gray-400 dark:text-gray-500"> / {hostCores}</span>
                         )}
                       </div>
-                      <div title={`Allocated RAM (GB) - OS uses ${group.osOverheadRam}GB`}>
-                        <span className="text-gray-500 dark:text-gray-400">RAM: </span>
-                        <span className={`font-semibold ${availableRam !== undefined && group.allocatedRam > availableRam ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                          {group.allocatedRam}GB
+                      <div title="Total RAM recorded on VMs / host RAM">
+                        <span className="text-gray-500 dark:text-gray-400">VM RAM: </span>
+                        <span className={`font-semibold ${hostRam !== undefined && group.vmRam > hostRam ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                          {group.vmRam}GB
                         </span>
-                        {availableRam !== undefined && (
-                          <span className="text-gray-400 dark:text-gray-500"> / {availableRam}GB</span>
+                        {hostRam !== undefined && (
+                          <span className="text-gray-400 dark:text-gray-500"> / {hostRam}GB</span>
                         )}
                       </div>
                     </div>
