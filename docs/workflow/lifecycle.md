@@ -26,6 +26,11 @@ review --changes requested--> in-progress
 - The reviewer records findings but does not implement fixes or accept the task.
 - The human moves accepted work to `completed/` or returns it to `in-progress/`.
 
+When implementation and local testing are complete, record the evidence
+and move the task to `review/` in the same handoff. List outstanding joint
+staging, deployment or owner checks there. Keep unfinished implementation
+or failing required local checks in `in-progress/` with the blocker recorded.
+
 ## Blocked work
 
 Blocked is a condition, not a lifecycle directory. Leave the task in its current

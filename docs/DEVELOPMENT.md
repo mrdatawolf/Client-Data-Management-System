@@ -32,8 +32,8 @@ tasks/            DbC task lifecycle (proposed -> approved -> in-progress -> rev
 ## Setup and commands
 
 ```bash
-npm install
-cp .env.example .env.local   # or edit .env directly; see below
+npm ci
+cp .env.example .env.local   # configure server settings below before startup
 npm run auth:init            # initialize the auth SQLite database
 npm run dev                  # http://localhost:6030
 ```
@@ -64,9 +64,15 @@ Key scripts (see `package.json` for the full list):
 
 Relevant environment variables (see `.env`):
 
-- `DATA_API_BASE_URL` — the BTClientDataAPI instance this app reads/writes
-  client-infrastructure data through; see `docs/ARCHITECTURE.md`.
+- `CDMS_ORIGIN` is the exact origin technicians use in their browser or
+  Electron, including any non-default port. Use the external origin behind
+  a reverse proxy. Omit trailing slashes. Local default is `http://localhost:6030`.
+- `DATA_API_BASE_URL` is the private API origin, normally
+  `https://127.0.0.1:7310`. Set `DATA_API_TOKEN` in the server environment.
+  Both are required even during development. Use separate synthetic credentials.
 - `JWT_SECRET`, `JWT_EXPIRES_IN` — fallback-admin session signing and lifetime only.
+  When fallback is enabled, production startup requires a separate signing
+  secret. The built-in development default is rejected.
 - `COOKIE_SECURE` — Secure attribute for the fallback `session` only.
 - `AUTH_DB_PATH` — local identities/preferences; `DISABLE_AUTH` — dev-only bypass.
 - `AUTH_ORCHESTRATOR_URL` — absolute HTTP(S) orchestrator base URL.
@@ -74,11 +80,59 @@ Relevant environment variables (see `.env`):
 - `AUTH_LOGIN_PATH` — orchestrator login path (default `/auth/local-login`).
 - `FALLBACK_ADMIN_USERNAME` / `FALLBACK_ADMIN_PASSWORD` — break-glass admin;
   unset to disable.
-- `PHONE_LIST` — folder of per-client phone-system exports named
-  `<ABBRV>.xlsx` (e.g. `/mnt/SharedFolders/Data/Phone Lists/Mills phone user
-  lists`). Read-only. When a client has no file, the dashboard Phones button
-  shows "N/A". If it is unset, `/api/data/phone-list` returns 500 and the
-  button shows "N/A".
+
+## Data API rollout
+
+1. Confirm both services share the same loopback network. Set the API
+   certificate's IP subject alternative name to `127.0.0.1`. If a private
+   CA is needed, set `NODE_EXTRA_CA_CERTS` to its absolute PEM path in the
+   service environment **before** launching Node. Keep TLS verification on.
+2. The deployment owner supplies a dedicated random 32-byte secret as 64
+   lowercase hexadecimal characters. Pass that exact text to CDMS as
+   `DATA_API_TOKEN` and its SHA-256 digest over UTF-8 text as lowercase
+   hex to the API as `CDMS_TOKEN_SHA256`. Keep other credentials separate.
+   The API denies writes until the owners approve each `METHOD:table`
+   entry in `CDMS_WRITE_GRANTS`. Check each dashboard workflow against
+   TASK-015. The phone endpoint needs only GET.
+3. Rehearse the paired release on disposable data. Pause writes, back up
+   the databases, isolate old listeners and start the secured API before
+   CDMS. Verify anonymous private `GET /health` and sign in to CDMS to
+   check `/api/health`. The latter also makes a bounded protected read.
+   Check login, client switching, copy, creation, edit, archive and both
+   phone modals. Verify the API is unreachable from a separate workstation.
+   Resume writes only after verification. If a check fails, keep writes
+   paused and restore a known protected pair or isolate the service. Keep
+   any later edits for reconciliation before rolling back.
+4. For rotation, move the previous digest to `CDMS_PREVIOUS_SHA256` and set
+   `CDMS_PREVIOUS_UNTIL` to an explicit UTC ISO timestamp with milliseconds
+   within 24 hours. Install the new digest and restart the API. Switch the
+   CDMS secret and restart CDMS. Verify a protected read using the current
+   slot. Clear both previous settings and restart the API. For emergency
+   revocation, skip the overlap and restart the API with the replacement
+   digest only, then switch CDMS. Expect service errors during the gap.
+
+### Phone refresh
+
+The phone export owner refreshes snapshots before switchover and after each
+new export. Back up the API SQLite database. Stage only static per-client
+`<abbreviation>.xlsx` copies, matching case exactly. Exclude combined and
+temporary files. From the built BTClientDataAPI checkout, with `DB_PATH`
+set to the intended database, run `npm run import:phones -- <export-directory>`.
+Compare counts before enabling access. Omitted clients retain their lists.
+A header-only import clears that client's rows. Missing queue sheets clear
+queues. The API never watches the share. CDMS reads the last successful
+import and the separate phone-number header remains unchanged.
+
+### Standalone packaging
+
+Build from a clean checkout with no deployment secrets. Use `npm run build`
+including its postbuild cleanup, then `npm run build:standalone`. Deploy
+`dist-server` with the Node version and platform in `BUILD_INFO.json`.
+Inject secrets only on the deployed server. Use a persistent absolute
+`AUTH_DB_PATH` outside the install tree and preserve the existing identity
+database. Back up runtime settings before reinstalling. Start with
+`node start.js` from the deployed directory. Point Electron at the
+configured CDMS origin. Keep service credentials off workstations.
 
 ## Coding conventions
 
@@ -123,11 +177,10 @@ integration or unit tests are introduced).
 - Client datasets contain credentials (server/router logins, admin
   passwords, VPN credentials). Never log full row contents; mask passwords in
   UI and avoid writing them to error messages.
-- `JWT_SECRET` and the break-glass admin credentials live only in `.env`
-  (never commit real values); `DISABLE_AUTH=true` must never be set outside
-  local development.
-- BTClientDataAPI is reached over plain HTTP inside the corporate firewall;
-  treat that boundary as trusted-network-only, not internet-facing.
+- Keep service and fallback credentials in the protected runtime environment.
+  Never prefix secrets with `NEXT_PUBLIC_`. Production rejects `DISABLE_AUTH=true`.
+- CDMS data writes require the configured browser Origin and `X-BT-CSRF: 1`.
+  Service authentication errors do not end a technician session.
 
 ## Session identity
 

@@ -5,9 +5,8 @@
 Client Data Management System (CDMS) replaces PowerBI as the interface for
 viewing and managing client IT infrastructure data — servers, routers,
 workstations, user accounts, email configurations, external
-connections/VPNs, and contact information — for Biztech's clients. It was
-originally a read/write layer over a set of shared Excel workbooks and is
-migrating to a proper database-backed system.
+connections/VPNs, and contact information — for Biztech's clients. CDMS reads
+and updates records through the authenticated BTClientDataAPI.
 
 ## Users and stakeholders
 
@@ -19,11 +18,8 @@ migrating to a proper database-backed system.
 
 ## Desired outcomes
 
-- All application data reads and writes go through BTClientDataAPI instead of
-  directly reading/writing shared `.xlsx` files. **Achieved** — the Excel
-  read/write path and the `xlsx` npm dependency were fully retired in
-  `tasks/completed/TASK-001-retire-excel-data-path.md`, removing the
-  data-loss and dependency-security risks that path carried.
+- The 23 client datasets and both phone lists work without workbook shares.
+  The API owner refreshes phone snapshots through an offline import.
 - Real user logins are required (no anonymous or shared-credential access),
   with a break-glass admin account for emergencies.
 
@@ -58,10 +54,9 @@ migrating to a proper database-backed system.
   accepted there, but real user logins are still required (see
   [[auth-architecture]] decisions carried over from before this workflow
   existed).
-- BTClientDataAPI is a separate, independently deployed service
-  (`http://192.168.203.238:7310` in this environment) — this app must degrade
-  or surface a clear error if it is unreachable, not silently fall back to
-  stale Excel data once the Excel path is retired.
+- BTClientDataAPI runs separately on the same loopback interface and
+  requires HTTPS and a CDMS service credential. A service failure must be
+  visible and leave technician sessions intact.
 - Client data includes credentials (server logins, admin passwords, VPN
   credentials) — treat all datasets as sensitive.
 
@@ -75,9 +70,6 @@ migrating to a proper database-backed system.
 - **Silver data / silver row** — this app's naming (inherited from the
   `SilverRow` type in `src/lib/data/api-client.ts`) for a data-API-backed row,
   distinct from the legacy Excel row shape.
-- **DATA_READ_SOURCE** — the app-level switch (`excel` | `api` | `compare`)
-  between reading from the legacy Excel files, reading from BTClientDataAPI,
-  or reading both and logging discrepancies.
 - **Break-glass admin** — the `FALLBACK_ADMIN_USERNAME`/`PASSWORD` account
   from `.env`, which must always retain full admin access regardless of
   database state.

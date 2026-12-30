@@ -2,75 +2,79 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   archiveMigratedRow,
   createMigratedRow,
+  resolveDatasetKey,
   updateMigratedRow,
+  type MigratedDatasetKey,
 } from "@/lib/data/silver-datasets";
+import { dataWrite, hasClientRow, invalidWrite, isClient, isRowId, validFields } from "@/lib/data/data-write";
+
+// Companies and Misc have dedicated routes. The upstream grants can narrow
+// these dashboard operations further. New datasets start read-only.
+const editable = new Set<MigratedDatasetKey>([
+  "acronisBackups", "adminEmails", "adminVoipLogins", "cameras", "cloudflareAdmins",
+  "core", "devices", "emails", "externalInfo", "licenses", "managedInfo", "services",
+  "users", "websites", "workstations",
+]);
 
 /**
- * POST /api/data/update
- * Update, add, or delete data through BTClientDataAPI.
- *
- * Body:
- * {
- *   action: 'updateCell' | 'updateRow' | 'addRow' | 'deleteRow' | 'setInactive',
- *   fileKey: string (e.g., 'core', 'users', 'services'),
- *   apiId?: number (required for all actions except addRow),
- *   columnKey?: string (for updateCell),
- *   newValue?: any (for updateCell),
- *   updates?: { [key]: value } (for updateRow),
- *   rowData?: { [key]: value } (for addRow)
- * }
+ * @swagger
+ * /api/data/update:
+ *   post:
+ *     tags: [Data]
+ *     summary: Add, edit or archive a dashboard record
+ *     description: Requires the configured browser origin and X-BT-CSRF header. Include client and apiId for edits and archives.
+ *     parameters:
+ *       - { in: header, name: X-BT-CSRF, required: true, schema: { type: string, enum: ['1'] } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [action, fileKey]
+ *             properties:
+ *               action: { type: string, enum: [addRow, updateCell, updateRow, deleteRow, setInactive] }
+ *               fileKey: { type: string }
+ *               client: { type: string }
+ *               apiId: { type: integer }
+ *               columnKey: { type: string }
+ *               newValue: {}
+ *               updates: { type: object }
+ *               rowData: { type: object }
+ *     responses:
+ *       200: { description: Saved }
+ *       400: { description: Invalid input }
+ *       401: { description: Not authenticated }
+ *       403: { description: Invalid browser request or disallowed action }
+ *       404: { description: No matching record }
  */
 export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const { action, fileKey, columnKey, newValue, updates, rowData, apiId } = body;
-
-    if (!fileKey) {
-      return NextResponse.json({ error: "fileKey is required" }, { status: 400 });
+  return dataWrite(request, async ({ action, fileKey, client, apiId, columnKey, newValue, updates, rowData }) => {
+    const key = typeof fileKey === "string" && resolveDatasetKey(fileKey);
+    if (!key) return invalidWrite("Unknown dataset");
+    if (!editable.has(key) && !(key === "vms" && action === "addRow")) {
+      return invalidWrite("Forbidden", 403);
     }
 
     if (action === "addRow") {
-      if (!rowData) {
-        return NextResponse.json({ error: "rowData is required for addRow" }, { status: 400 });
-      }
-      const row = await createMigratedRow(fileKey, rowData);
+      if (!validFields(key, rowData, true)) return invalidWrite("Invalid row or client");
+      const row = await createMigratedRow(key, rowData);
       return NextResponse.json({ success: true, row });
     }
 
-    if (!Number.isInteger(apiId) || apiId <= 0) {
-      return NextResponse.json(
-        { error: `A stable apiId is required for ${action}` },
-        { status: 400 },
-      );
-    }
-
-    if (action === "updateCell") {
-      if (!columnKey) {
-        return NextResponse.json({ error: "columnKey is required for updateCell" }, { status: 400 });
-      }
-      const row = await updateMigratedRow(fileKey, apiId, { [columnKey]: newValue });
-      return NextResponse.json({ success: true, row });
-    }
-
-    if (action === "updateRow") {
-      if (!updates) {
-        return NextResponse.json({ error: "updates are required for updateRow" }, { status: 400 });
-      }
-      const row = await updateMigratedRow(fileKey, apiId, updates);
-      return NextResponse.json({ success: true, row });
-    }
-
+    if (!isRowId(apiId) || !isClient(client)) return invalidWrite("Client and stable apiId required");
     if (action === "deleteRow" || action === "setInactive") {
-      await archiveMigratedRow(fileKey, apiId);
+      if (!await hasClientRow(key, client, apiId)) return invalidWrite("Record not found", 404);
+      await archiveMigratedRow(key, apiId);
       return NextResponse.json({ success: true });
     }
 
-    return NextResponse.json({ error: `Invalid action: ${action}` }, { status: 400 });
-  } catch (error: any) {
-    console.error('Update API error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Internal server error' },
-      { status: 500 }
-    );
-  }
+    const values = action === "updateCell" && typeof columnKey === "string"
+      ? { [columnKey]: newValue }
+      : action === "updateRow" ? updates : undefined;
+    if (!validFields(key, values)) return invalidWrite("Invalid action or fields");
+    if (!await hasClientRow(key, client, apiId)) return invalidWrite("Record not found", 404);
+    const row = await updateMigratedRow(key, apiId, values);
+    return NextResponse.json({ success: true, row });
+  });
 }

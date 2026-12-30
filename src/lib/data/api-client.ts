@@ -1,16 +1,19 @@
 import "server-only";
+import { DEFAULT_JWT_SECRET } from "../auth/jwt";
+import { NextResponse } from "next/server";
 
-const DEFAULT_PAGE_SIZE = 1000;
-const DEFAULT_TIMEOUT_MS = 10_000;
+// Keep this boundary aligned with CONTRACT-006. Tests compare it with DATASETS.
+export const readableTables = [
+  "acronis_backups", "admin_emails", "admin_voip_logins", "cameras_external",
+  "cloudflare_admins", "companies", "containers", "core", "daemons", "devices",
+  "domains", "emails", "external_info", "guacamole_hosts", "licenses", "managed_info",
+  "misc_rows", "phone_numbers", "services", "users", "vms", "websites", "workstations",
+] as const;
 
 export interface SilverRow extends Record<string, unknown> {
   id: number;
   created_at?: string;
   updated_at?: string;
-}
-
-interface SilverMutationResponse {
-  row: SilverRow;
 }
 
 interface SilverListResponse {
@@ -23,144 +26,129 @@ interface SilverListResponse {
 }
 
 export class DataApiError extends Error {
-  constructor(
-    message: string,
-    public readonly status?: number,
-  ) {
+  constructor(message = "Data service unavailable", public readonly status?: number) {
     super(message);
     this.name = "DataApiError";
   }
 }
 
-function getBaseUrl(): string {
-  const value = process.env.DATA_API_BASE_URL?.trim();
-  if (!value) {
-    throw new DataApiError("DATA_API_BASE_URL is not configured");
-  }
-  return value.replace(/\/$/, "");
+export function dataErrorResponse(error: unknown) {
+  const unavailable = error instanceof DataApiError;
+  return NextResponse.json(
+    { error: unavailable ? "Data service unavailable" : "Data request failed" },
+    { status: unavailable ? 503 : 500, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
-function getPositiveInteger(value: string | undefined, fallback: number): number {
-  const parsed = Number.parseInt(value || "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+function canonicalOrigin(value: string | undefined) {
+  return !!value && /^https?:\/\//.test(value) && URL.canParse(value) && new URL(value).origin === value;
+}
+
+export function validateDataApiConfig(env: NodeJS.ProcessEnv = process.env) {
+  const base = env.DATA_API_BASE_URL;
+  const token = env.DATA_API_TOKEN;
+  const unsafeFallback = env.FALLBACK_ADMIN_USERNAME && env.FALLBACK_ADMIN_PASSWORD
+    && (!env.JWT_SECRET?.trim() || env.JWT_SECRET === DEFAULT_JWT_SECRET);
+  if (!base || !/^https:\/\/127\.0\.0\.1(?::[1-9]\d{0,4})?$/.test(base) || !canonicalOrigin(base)
+      || !token || !/^[a-f0-9]{64}$/.test(token) || !canonicalOrigin(env.CDMS_ORIGIN)
+      || env.NODE_TLS_REJECT_UNAUTHORIZED === "0"
+      || token === env.JWT_SECRET || token === env.FALLBACK_ADMIN_PASSWORD
+      || (env.NODE_ENV === "production" && (env.DISABLE_AUTH === "true" || unsafeFallback))) {
+    throw new DataApiError("Invalid CDMS service configuration. Check origin, API URL, credential and authentication settings.");
+  }
+  return { base, token };
+}
+
+function positiveInt(value: string | undefined, fallback: number) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 && n <= 2_147_483_647 ? n : fallback;
 }
 
 async function requestJson<T>(
   path: string,
-  options: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown } = {},
+  method: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
+  body?: Record<string, unknown>,
 ): Promise<T> {
-  const timeoutMs = getPositiveInteger(process.env.DATA_API_TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
+  const { base, token } = validateDataApiConfig();
+  const signal = AbortSignal.timeout(positiveInt(process.env.DATA_API_TIMEOUT_MS, 10_000));
   try {
-    const response = await fetch(`${getBaseUrl()}${path}`, {
-      method: options.method || "GET",
-      cache: "no-store",
+    const response = await fetch(base + path, {
+      method, cache: "no-store", redirect: "error", credentials: "omit", signal,
       headers: {
         Accept: "application/json",
-        ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(path === "/health" ? {} : { Authorization: "Bearer " + token }),
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: controller.signal,
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
-
     if (!response.ok) {
-      let detail = "";
-      try {
-        const payload = await response.json() as { error?: string; message?: string };
-        detail = payload.error || payload.message || "";
-      } catch {
-        // Keep the status-only error when the upstream body is not JSON.
-      }
-      throw new DataApiError(
-        `Data API request failed with HTTP ${response.status}${detail ? `: ${detail}` : ""}`,
-        response.status,
-      );
+      await response.body?.cancel();
+      throw new DataApiError("Data service unavailable", response.status);
     }
-
     return await response.json() as T;
   } catch (error) {
     if (error instanceof DataApiError) throw error;
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new DataApiError(`Data API request timed out after ${timeoutMs}ms`);
-    }
-    throw new DataApiError(
-      `Data API request failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  } finally {
-    clearTimeout(timer);
+    // Network and parser errors can include URLs or response contents.
+    throw new DataApiError(signal.aborted ? "Data service timed out" : "Data service unavailable");
   }
 }
 
-export async function listSilverRows(
-  table: string,
-  options: { client?: string } = {},
-): Promise<SilverRow[]> {
-  const pageSize = Math.min(
-    getPositiveInteger(process.env.DATA_API_PAGE_SIZE, DEFAULT_PAGE_SIZE),
-    1000,
-  );
+function tablePath(table: string) {
+  if (!readableTables.some(name => name === table)) throw new DataApiError();
+  return "/api/data/" + table;
+}
+
+function validRow(row: SilverRow) {
+  return Number.isSafeInteger(row?.id) && row.id > 0;
+}
+
+async function readPage(table: string, limit: number, offset: number, client?: string) {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (client) query.set("client", client);
+  const page = await requestJson<SilverListResponse>(tablePath(table) + "?" + query);
+  if (page?.table !== table || page.offset !== offset || page.limit !== limit
+      || !Array.isArray(page.columns) || !Number.isSafeInteger(page.total) || page.total < 0
+      || !Array.isArray(page.rows) || !page.rows.every(validRow)
+      || page.rows.length !== Math.min(limit, Math.max(0, page.total - offset))) {
+    throw new DataApiError();
+  }
+  return page;
+}
+
+export async function listSilverRows(table: string, options: { client?: string } = {}): Promise<SilverRow[]> {
+  const limit = Math.min(positiveInt(process.env.DATA_API_PAGE_SIZE, 1000), 1000);
   const rows: SilverRow[] = [];
-  let offset = 0;
-  let total = Number.POSITIVE_INFINITY;
-
-  while (offset < total) {
-    const query = new URLSearchParams({
-      limit: String(pageSize),
-      offset: String(offset),
-    });
-    if (options.client) query.set("client", options.client);
-
-    const page = await requestJson<SilverListResponse>(
-      `/api/data/${encodeURIComponent(table)}?${query.toString()}`,
-    );
-
-    if (!Array.isArray(page.rows) || !Number.isFinite(page.total)) {
-      throw new DataApiError(`Data API returned an invalid list response for ${table}`);
-    }
-
+  let total = Infinity;
+  while (rows.length < total) {
+    const page = await readPage(table, limit, rows.length, options.client);
     rows.push(...page.rows);
     total = page.total;
-    if (page.rows.length === 0) break;
-    offset += page.rows.length;
   }
-
   return rows;
 }
 
 export async function checkDataApiHealth(): Promise<boolean> {
-  const response = await requestJson<{ ok?: boolean }>("/health");
-  return response.ok === true;
+  const health = await requestJson<{ ok?: boolean }>("/health");
+  if (health?.ok !== true) return false;
+  // A live listener may still reject the CDMS credential. Never return probe data.
+  await readPage("companies", 1, 0);
+  return true;
 }
 
-export async function createSilverRow(
-  table: string,
-  values: Record<string, unknown>,
-): Promise<SilverRow> {
-  const response = await requestJson<SilverMutationResponse>(`/api/data/${encodeURIComponent(table)}`, {
-    method: "POST",
-    body: values,
-  });
-  return response.row;
+export function fetchPhoneList(client: string) {
+  return requestJson<unknown>("/api/data/phone-list?" + new URLSearchParams({ client }));
 }
 
-export async function updateSilverRow(
-  table: string,
-  id: number,
-  values: Record<string, unknown>,
-): Promise<SilverRow> {
-  const response = await requestJson<SilverMutationResponse>(
-    `/api/data/${encodeURIComponent(table)}/${encodeURIComponent(String(id))}`,
-    { method: "PATCH", body: values },
-  );
-  return response.row;
+async function mutate(table: string, method: "POST" | "PATCH" | "DELETE", id?: number, values?: Record<string, unknown>) {
+  if (method !== "POST" && (!Number.isSafeInteger(id) || !id || id < 1)) throw new DataApiError();
+  const path = tablePath(table) + (id === undefined ? "" : "/" + id);
+  const result = await requestJson<{ row: SilverRow }>(path, method, values);
+  if (!validRow(result?.row) || (id !== undefined && result.row.id !== id)) throw new DataApiError();
+  return result.row;
 }
 
-export async function archiveSilverRow(table: string, id: number): Promise<SilverRow> {
-  const response = await requestJson<SilverMutationResponse>(
-    `/api/data/${encodeURIComponent(table)}/${encodeURIComponent(String(id))}`,
-    { method: "DELETE" },
-  );
-  return response.row;
-}
+export const createSilverRow = (table: string, values: Record<string, unknown>) =>
+  mutate(table, "POST", undefined, values);
+export const updateSilverRow = (table: string, id: number, values: Record<string, unknown>) =>
+  mutate(table, "PATCH", id, values);
+export const archiveSilverRow = (table: string, id: number) => mutate(table, "DELETE", id);

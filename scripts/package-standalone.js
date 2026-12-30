@@ -9,6 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
+require('./strip-build-env.js');
 
 // Get version from package.json
 function getVersion() {
@@ -137,60 +138,19 @@ if (!fs.existsSync(distDataDir)) {
   fs.mkdirSync(distDataDir, { recursive: true });
 }
 
-// Copy Examples folder if it exists (for testing)
-const examplesDir = path.join(__dirname, '..', 'Examples');
-const distExamplesDir = path.join(distDir, 'Examples');
-if (fs.existsSync(examplesDir)) {
-  console.log('Copying Examples folder...');
-  copyDir(examplesDir, distExamplesDir);
-}
-
-// Copy data folder (auth.db) if it exists
-const dataDir = path.join(__dirname, '..', 'data');
-if (fs.existsSync(dataDir)) {
-  console.log('Copying data folder (auth database)...');
-  copyDir(dataDir, distDataDir);
-}
-
-// Copy .env file from root if it exists, otherwise create a minimal one
-console.log('Copying .env file...');
-const rootEnvFile = path.join(__dirname, '..', '.env');
-const distEnvFile = path.join(distDir, '.env');
-
-if (fs.existsSync(rootEnvFile)) {
-  // Copy the root .env file directly
-  fs.copyFileSync(rootEnvFile, distEnvFile);
-  console.log('  Copied .env from project root');
-} else {
-  // Create minimal .env if root doesn't have one
-  console.log('  No root .env found, creating minimal .env...');
-  const envContent = `# ============================================
-# CLIENT DATA MANAGEMENT SERVER CONFIGURATION
-# ============================================
-# Copy this from your development .env file or configure manually
-# ============================================
-
-# Server Configuration
+// A distribution must be deployable without access to the build host's data.
+fs.writeFileSync(path.join(distDir, '.env.example'), `# Supply credentials on the server only. See README.txt.
 PORT=6030
 HOSTNAME=0.0.0.0
-
-# Disable authentication (set to "true" to skip login)
-DISABLE_AUTH=false
-
-# Node Environment
 NODE_ENV=production
-
-# Authentication Database Path
+CDMS_ORIGIN=
+DATA_API_BASE_URL=https://127.0.0.1:7310
+DATA_API_TOKEN=
 AUTH_DB_PATH=./data/auth.db
-
-# ============================================
-# DATA API - CONFIGURE THIS!
-# ============================================
-DATA_API_BASE_URL=http://192.168.203.238:7310
-# ============================================
-`;
-  fs.writeFileSync(distEnvFile, envContent);
-}
+AUTH_ORCHESTRATOR_URL=https://orca.biztechro.com
+AUTH_EXPECTED_ISSUER=https://orca.biztechro.com
+DISABLE_AUTH=false
+`);
 
 // Create server wrapper that loads .env (no external dependencies)
 console.log('Creating server wrapper...');
@@ -248,7 +208,7 @@ echo   Version: ${version}
 echo ========================================
 echo.
 echo Starting server on port 6030...
-echo Open your browser to: http://localhost:6030
+echo Open the configured CDMS browser origin.
 echo.
 echo Press Ctrl+C to stop the server
 echo ========================================
@@ -263,87 +223,20 @@ fs.writeFileSync(path.join(distDir, 'start-server.bat'), startScript);
 
 // Create README
 console.log('Creating README...');
-const readmeContent = `# Client Data Management Server - Standalone Distribution
-Version: ${version}
+const readmeContent = `# Client Data Management Server v${version}
 
-## Prerequisites
-
-This standalone server requires **Node.js 18 or later** to be installed on your system.
-
-Download Node.js from: https://nodejs.org/
-
-## Contents
-
-This directory contains a standalone version of the Client Data Management application.
-
-### Files and Folders:
-- \`start-server.bat\` - Easy start script (recommended)
-- \`server.js\` - Main server file
-- \`.next/\` - Next.js build output
-- \`public/\` - Static assets
-- \`databases/\` - Database files (created automatically on first run)
-- \`node_modules/\` - Required dependencies
-
-## How to Run
-
-### Quick Start
-1. Double-click \`start-server.bat\`
-2. The server will start and show connection information
-3. Open your browser and navigate to http://localhost:6030
-
-### Command Line
-\`\`\`
-node server.js
-\`\`\`
-
-## Configuration
-
-Edit the \`.env\` file to configure:
-- PORT - Server port (default: 6030)
-- DISABLE_AUTH - Set to "true" to skip login (for single-user deployments)
-- DATA_API_BASE_URL - URL of the BTClientDataAPI service this app reads/writes through
-
-## Database
-
-The database will be created automatically in the \`databases/\` folder on first run.
-
-To reset the database:
-1. Stop the server (Ctrl+C)
-2. Delete the files in \`databases/\` folder
-3. Restart the server
-
-## Port Configuration
-
-To change the port, edit the \`.env\` file or set the PORT environment variable:
-
-Windows:
-\`\`\`
-set PORT=8080
-node server.js
-\`\`\`
-
-## Troubleshooting
-
-### Server won't start
-- Make sure Node.js is installed: \`node --version\`
-- Make sure no other application is using port 6030
-- Check that all files and folders are present
-
-### Can't connect
-- Make sure the server is running (check the console window)
-- Try accessing http://localhost:6030 directly
-- Check your firewall settings
-
-## System Requirements
-
-- **Node.js:** Version 18 or later
-- **Operating System:** Windows 10/11, macOS, or Linux
-- **RAM:** Minimum 2GB
-- **Disk Space:** 500MB minimum
-
-## Support
-
-For issues and support, please contact your system administrator.
+1. Use the same Node major version and platform as BUILD_INFO.json.
+2. On the deployment server, supply settings through the protected service
+   environment or copy .env.example to .env with restricted permissions.
+   Set CDMS_ORIGIN to the exact browser origin without a trailing slash.
+   Configure the API loopback HTTPS port, a dedicated 64-character lowercase
+   hex DATA_API_TOKEN and the matching digest on the API. Set NODE_EXTRA_CA_CERTS
+   in the process environment before starting Node if using a private CA.
+3. Preserve the local auth and preferences database on upgrade. Set AUTH_DB_PATH
+   to a persistent absolute path outside the install tree. Back up this database
+   and runtime configuration before reinstalling or uninstalling.
+4. Run node start.js from this folder or use start-server.bat. After sign-in
+   at CDMS_ORIGIN, verify /api/health, client selection and phone lists.
 `;
 
 fs.writeFileSync(path.join(distDir, 'README.txt'), readmeContent);
@@ -357,7 +250,7 @@ console.log(`  Output: dist-server/`);
 console.log('========================================');
 console.log('');
 console.log('IMPORTANT: This package requires Node.js to run.');
-console.log('Users need to install Node.js 18+ from https://nodejs.org/');
+console.log('Check BUILD_INFO.json for the required Node version and platform.');
 console.log('');
 console.log('To test: cd dist-server && start-server.bat');
 console.log('');
@@ -379,6 +272,9 @@ function copyDir(src, dest, excludeFolders = []) {
     const srcPath = path.join(src, entry.name);
     const destPath = path.join(dest, entry.name);
 
+    if (/^\.env/i.test(entry.name)) continue;
+    if (src === standaloneDir && /^(data|examples)$/i.test(entry.name)) continue;
+
     // Materialize symbolic links (junctions on Windows) as real copies.
     // Turbopack's standalone output aliases serverExternalPackages through
     // symlinks (e.g. .next/node_modules/better-sqlite3-<hash> -> better-sqlite3);
@@ -387,6 +283,7 @@ function copyDir(src, dest, excludeFolders = []) {
     if (entry.isSymbolicLink()) {
       try {
         const target = fs.realpathSync(srcPath);
+        if (/^\.env/i.test(path.basename(target))) continue;
         if (fs.statSync(target).isDirectory()) {
           console.log(`  Materializing symlinked folder: ${entry.name}`);
           copyDir(target, destPath, excludeFolders);

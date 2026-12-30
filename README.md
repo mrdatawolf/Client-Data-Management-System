@@ -15,8 +15,8 @@ This application manages IT infrastructure data for multiple clients, including:
 ## Quick Start
 
 ### Prerequisites
-- Node.js 20 or higher
-- Network access to a running BTClientDataAPI instance
+- Node.js 24.15+ recommended to match the data API
+- A protected BTClientDataAPI instance on the same loopback interface
 - Git
 
 ### Installation
@@ -27,11 +27,11 @@ git clone <your-repo-url>
 cd Client-Data-Management-System
 
 # Install dependencies
-npm install
+npm ci
 
 # Set up environment variables
 cp .env.example .env.local
-# Edit .env.local — set DATA_API_BASE_URL to your BTClientDataAPI instance
+# Set CDMS_ORIGIN, DATA_API_BASE_URL and a dedicated server-side DATA_API_TOKEN
 
 # Initialize authentication database
 npm run auth:init
@@ -40,7 +40,10 @@ npm run auth:init
 npm run dev
 ```
 
-Open [http://localhost:6030](http://localhost:6030) in your browser.
+Open your configured CDMS origin (local default [http://localhost:6030](http://localhost:6030)).
+For shared BTAuth sign-in use the deployed CDMS hostname. Follow the
+[rollout guide](docs/DEVELOPMENT.md#data-api-rollout) for TLS trust, service
+credentials, approved writes and phone imports.
 
 ### Windows production start
 
@@ -139,23 +142,16 @@ npm run build:all        # Build web and desktop versions
 
 Key environment variables (see `.env.example`):
 
-- `DATA_API_BASE_URL` - URL of the BTClientDataAPI instance this app reads/writes through
-- `JWT_SECRET` - Secret for JWT authentication
+- `CDMS_ORIGIN` is the exact browser origin used for data writes.
+- `DATA_API_BASE_URL` is the trusted loopback HTTPS API origin.
+- `DATA_API_TOKEN` is the dedicated server credential. Keep it off clients.
+- `JWT_SECRET` signs emergency admin sessions only.
 
 ## Sample Data
 
-The `Examples/` folder contains sample Excel files demonstrating the data structure:
-- companies.xlsx - Client master list
-- Core.xlsx - Infrastructure assets
-- Workstations.xlsx - PC inventory
-- Users.xlsx - User accounts
-- Emails.xlsx - Email configurations
-- External_Info.xlsx - External connections/VPNs
-- Managed_Info.xlsx - Managed WAN/ISP provider info
-- Admin Emails.xlsx, Admin Mitel Logins.xlsx, Cloudflare_Admins.xlsx, Acronis Backups.xlsx - Admin credentials
-- GuacamoleHosts.xlsx - Guacamole remote access URLs
-- Phone Numbers.xlsx - Contact information
-- logo.png - Company logo
+Use disposable API fixtures for development. CDMS reads Phones and Call
+Queues through the data API. Refresh those snapshots on the API server
+using the [phone import procedure](docs/DEVELOPMENT.md#phone-refresh).
 
 ## Contributing
 
@@ -184,7 +180,7 @@ For questions or issues:
 - **Client selector** to filter all data by selected client
 - **Color-coded clickable section headers** that open full-page modals
 - **Navigation buttons** for quick access to:
-  - **Guacamole** - Opens remote access URL from GuacamoleHosts.xlsx
+  - **Guacamole** - Opens remote access URL from the Guacamole hosts dataset
   - **Misc** - Miscellaneous data
   - **Devices** - Workstations modal
   - **VMs** - Virtual Machines, Containers & Daemons
@@ -209,7 +205,7 @@ Each modal includes a fully-featured data table with:
 - **Resource allocation tracking** - Shows allocated cores and RAM vs host capacity
 - **OS overhead calculation** - Accounts for Windows (4GB) vs Linux (1GB) OS memory
 - **Card-based layout** - Visual cards for each VM, container, and daemon
-- **Connection buttons** - RDP, VNC, SSH, Web buttons based on Core.xlsx flags
+- **Connection buttons** - RDP, VNC, SSH, Web buttons based on Core flags
 - **Startup Notes** - Special instructions displayed on cards
 - **Host credentials modal** - Quick access to host login info
 - **Configurable defaults** via environment variables:
@@ -233,7 +229,7 @@ Each modal includes a fully-featured data table with:
 3. **Firewalls/Routers (External)** (Amber) - Firewalls and VPN connections
    - 16 columns including firewall configs, VPN settings
    - Password masking for admin and VPN passwords
-   - Internal IP enrichment from Core.xlsx matching
+   - Internal IP enrichment from Core matching
 
 4. **Managed WAN Info** (Purple) - ISP provider information
    - 11 columns including provider details, IPs, support contacts
@@ -248,14 +244,14 @@ Each modal includes a fully-featured data table with:
    - Each section independently searchable/sortable
 
 6. **Virtual Machines, Containers & Daemons**
-   - VMs from VMs.xlsx with host, resources, type
-   - Containers from Containers.xlsx with ports
-   - Daemons from Daemons.xlsx (self-contained app servers)
+   - VMs with host, resources, type
+   - Containers with ports
+   - Daemons (self-contained app servers)
    - All grouped by host server with resource tracking
 
 7. **Domain / Active Directory** (Cyan) - Domain controllers
    - Accessible by clicking the Domain display in header
-   - Shows AD servers from Core.xlsx where AD Server = 1
+   - Shows AD servers from Core where AD Server = 1
    - Displays server name, IP, administrator credentials
 
 ### User Menu
@@ -292,7 +288,7 @@ Each modal includes a fully-featured data table with:
 - **Standalone Modals** - Workstations and Users available as separate modals with cross-referenced data
 - **User Menu Dropdown** - Username is now clickable, showing theme selector (Light/Dark/System) and logout
 - **Domain/AD Modal** - Click the Domain display to see Active Directory servers with credentials
-- **Internal IP Display** - Firewalls/Routers now show internal IP from Core.xlsx
+- **Internal IP Display** - Firewalls/Routers now show internal IP from Core
 
 **Status:** Phase 1 & Phase 2 Complete - Full dashboard with read/write capabilities
 **Last Updated:** 2026-02-06

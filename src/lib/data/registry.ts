@@ -81,7 +81,7 @@ async function checkSqliteSources(): Promise<DataSourceStatus[]> {
 }
 
 async function checkSilverApi(): Promise<DataSourceStatus> {
-  const location = process.env.DATA_API_BASE_URL || "not configured";
+  const location = "Private HTTPS data service";
   const base: DataSourceStatus = {
     key: "silver-api",
     type: "api",
@@ -95,7 +95,7 @@ async function checkSilverApi(): Promise<DataSourceStatus> {
   } catch (error) {
     return {
       ...base,
-      error: error instanceof Error ? error.message : String(error),
+      error: error instanceof Error ? error.message : "Data service unavailable",
     };
   }
 }

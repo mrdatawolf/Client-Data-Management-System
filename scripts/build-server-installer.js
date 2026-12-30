@@ -23,7 +23,6 @@ const NODE_VERSION = process.env.BUNDLED_NODE_VERSION || process.version.slice(1
 const NODE_ARCH = 'win-x64';
 const NODE_FILENAME = `node-v${NODE_VERSION}-${NODE_ARCH}`;
 const NODE_URL = `https://nodejs.org/dist/v${NODE_VERSION}/${NODE_FILENAME}.zip`;
-const SERVER_PORT = 6030;
 const MAX_REDIRECTS = 5;
 
 const ROOT_DIR = path.join(__dirname, '..');
@@ -119,6 +118,9 @@ function copyDir(src, dest) {
   const entries = fs.readdirSync(src, { withFileTypes: true });
 
   for (const entry of entries) {
+    // Ignore runtime files even when an operator has tested a configured package.
+    if (/^\.env/i.test(entry.name) && entry.name !== '.env.example') continue;
+    if (src === DIST_SERVER_DIR && /^(data|examples)$/i.test(entry.name)) continue;
     if (isReservedName(entry.name)) {
       console.log(`  Skipping reserved name: ${entry.name}`);
       continue;
@@ -227,9 +229,9 @@ echo   Version: ${version}
 echo ========================================
 echo.
 echo Starting server...
-echo Configuration loaded from .env file
+echo Configure runtime settings on this server. See server\\README.txt.
 echo.
-echo Open your browser to: http://localhost:${SERVER_PORT}
+echo Open the configured CDMS browser origin.
 echo.
 echo Press Ctrl+C to stop the server
 echo ========================================

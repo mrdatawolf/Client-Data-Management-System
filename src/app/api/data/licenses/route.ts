@@ -1,3 +1,4 @@
+import { dataErrorResponse } from "@/lib/data/api-client";
 import { NextRequest, NextResponse } from "next/server";
 import { readMigratedDataset } from "@/lib/data/silver-datasets";
 
@@ -27,7 +28,7 @@ import { readMigratedDataset } from "@/lib/data/silver-datasets";
  *                 count: { type: integer }
  *       400: { description: Missing client }
  *       401: { description: Not authenticated }
- *       500: { description: The data API request failed }
+ *       503: { description: Data service unavailable }
  */
 export async function GET(request: NextRequest) {
   const client = request.nextUrl.searchParams.get("client");
@@ -38,10 +39,6 @@ export async function GET(request: NextRequest) {
     const data = await readMigratedDataset("licenses", client);
     return NextResponse.json({ data, count: data.length });
   } catch (error) {
-    console.error("Error loading licenses:", error);
-    return NextResponse.json(
-      { error: "Failed to load licenses", detail: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return dataErrorResponse(error);
   }
 }

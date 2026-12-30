@@ -1,104 +1,63 @@
-/** TASK-006: client phone list route. */
-import test from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import ExcelJS from "exceljs";
+import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { GET } from "../src/app/api/data/phone-list/route";
 
-const get = (client?: string) =>
-  GET(
-    new NextRequest(
-      `http://localhost/api/data/phone-list${client === undefined ? "" : `?client=${encodeURIComponent(client)}`}`,
-    ),
-  );
-
-async function writeFixture(file: string, withPlaceholderRow: boolean) {
-  const wb = new ExcelJS.Workbook();
-  const users = wb.addWorksheet("Users");
-  if (withPlaceholderRow) users.addRow(["%MailboxID%", "%FirstName%", "%LastName%"]);
-  users.addRow([
-    "Mailbox ID", "First Name", "Last Name", "Extension", "Email", "Mobile Phone",
-    "Department", "Job Title", "Site", "Direct Number (DID)", "Status", "Unread Messages",
-  ]);
-  users.addRow([
-    "1", "Barbara", "Walker", "5102",
-    { text: "barbara@example.com", hyperlink: "mailto:barbara@example.com" },
-    null, "Office", "Manager", "Main", "(256) 987-5087", "Enabled", "4",
-  ]);
-  users.addRow([]);
-  const queues = wb.addWorksheet("Call Queues");
-  queues.addRow(["Mailbox ID", "First Name", "Last Name", "Extension", "Assigned Call Queues"]);
-  queues.addRow(["1", "Barbara", "Walker", "5102", "Main HG (Ext. 8006)"]);
-  await wb.xlsx.writeFile(file);
+function get(query: string) {
+  return GET(new NextRequest("https://cdms.example.org/api/data/phone-list" + query));
 }
 
-test("phone list route", async (t) => {
-  const original = process.env.PHONE_LIST;
-  const dir = mkdtempSync(join(tmpdir(), "cdms phone-"));
-  t.after(() => {
-    if (original === undefined) delete process.env.PHONE_LIST;
-    else process.env.PHONE_LIST = original;
-    rmSync(dir, { recursive: true, force: true });
-  });
-  process.env.PHONE_LIST = dir;
-  await writeFixture(join(dir, "GLC.xlsx"), false);
-  await writeFixture(join(dir, "NFL.xlsx"), true);
+test("phone route validates one client, uses the protected service and preserves text", async t => {
+  const env = { ...process.env };
+  const token = randomBytes(32).toString("hex");
+  const origin = "https://127.0.0.1:7310";
+  const original = global.fetch;
+  t.after(() => { global.fetch = original; process.env = env; });
+  Object.assign(process.env, { DATA_API_BASE_URL: origin, DATA_API_TOKEN: token,
+    CDMS_ORIGIN: "https://cdms.example.org" });
+  delete process.env.PHONE_LIST;
+  const requests: Request[] = [];
+  let payload: unknown;
+  global.fetch = async (url, options) => {
+    requests.push(new Request(url, options));
+    return Response.json(payload);
+  };
 
-  await t.test("returns mapped users and call queues", async () => {
-    for (const client of ["GLC", "NFL"]) {
-      const res = await get(client);
-      assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.equal(body.available, true);
-      assert.deepEqual(body.users, [
-        {
-          Name: "Barbara Walker",
-          Extension: "5102",
-          "Direct Number (DID)": "(256) 987-5087",
-          "Mobile Phone": "",
-          Email: "barbara@example.com",
-          Department: "Office",
-          "Job Title": "Manager",
-          Site: "Main",
-          Status: "Enabled",
-        },
-      ]);
-      assert.deepEqual(body.callQueues, [
-        {
-          "Mailbox ID": "1",
-          "First Name": "Barbara",
-          "Last Name": "Walker",
-          Extension: "5102",
-          "Assigned Call Queues": "Main HG (Ext. 8006)",
-        },
-      ]);
-    }
-  });
+  for (const query of ["", "?client=", "?client=../x", "?client=X&client=Y", "?client=A%20B"]) {
+    const res = await get(query);
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), { error: ["", "?client="].includes(query)
+      ? "Client parameter required" : "Invalid client" });
+  }
+  assert.equal(requests.length, 0);
 
-  await t.test("missing file is not an error", async () => {
-    const res = await get("XYZ");
+  const user = { Name: "Test Example", Extension: "001", "Direct Number (DID)": "+00123",
+    "Mobile Phone": "", Email: "", Department: "", "Job Title": "", Site: "", Status: "Active" };
+  for (const body of [
+    { available: false }, { available: true, users: [], callQueues: [] },
+    { available: true, users: [user, {...user, Name: "Second"}], callQueues: [{ "Custom header": "010" }] },
+  ]) {
+    payload = body;
+    const res = await get("?client=Ab_c-2&ignore=1");
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { available: false });
-  });
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await res.json(), body);
+    const req = requests.at(-1)!;
+    assert.equal(req.url, origin + "/api/data/phone-list?client=Ab_c-2");
+    assert.equal(req.headers.get("authorization"), "Bearer " + token);
+    assert.equal(req.redirect, "error");
+  }
 
-  await t.test("rejects path traversal and bad input", async () => {
-    writeFileSync(join(dir, "..", "x.xlsx"), "not read");
-    t.after(() => rmSync(join(dir, "..", "x.xlsx"), { force: true }));
-    for (const client of ["../x", "..", "a/b", "a\\b", "GLC.xlsx", ""]) {
-      const res = await get(client);
-      assert.equal(res.status, 400, client);
-    }
-    assert.equal((await get()).status, 400);
-  });
-
-  await t.test("unset PHONE_LIST is a clear error", async () => {
-    delete process.env.PHONE_LIST;
-    const res = await get("GLC");
-    assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: "PHONE_LIST is not configured" });
-    process.env.PHONE_LIST = dir;
-  });
+  for (const invalid of [null, {}, { available: false, users: [user] },
+    { available: true, users: [user] }, { available: true, users: [null], callQueues: [] },
+    { available: true, users: [{ Extension: 1 }], callQueues: [] },
+    { available: true, users: [], callQueues: [false] }]) {
+    payload = invalid;
+    assert.equal((await get("?client=B")).status, 503);
+  }
+  global.fetch = async () => Response.json({error: token}, {status: 403});
+  const res = await get("?client=C");
+  assert.equal(res.status, 503);
+  assert.ok(!(await res.text()).includes(token));
 });

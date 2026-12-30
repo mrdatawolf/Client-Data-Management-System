@@ -10,6 +10,9 @@ const nextConfig = {
   // Exclude large directories from standalone build to prevent size bloat
   outputFileTracingExcludes: {
     '*': [
+      './.env*',
+      './data/**',
+      './Examples/**',
       './distribute/**',
       './dist-electron/**',
       './dist-server/**',

@@ -1,3 +1,5 @@
+import { dataErrorResponse } from "@/lib/data/api-client";
+import { dataWrite, hasClientRow, invalidWrite, isClient, isRowId, validFields } from "@/lib/data/data-write";
 import { NextRequest, NextResponse } from "next/server";
 import {
   createMigratedRow,
@@ -40,16 +42,15 @@ export async function GET(request: NextRequest) {
     }
 
     const companies = await readMigratedDataset("companies");
-    const company = companies.find((c: any) => String(c.Abbrv) === abbrv);
+    const company = companies.find((c) => String(c.Abbrv) === abbrv);
 
     if (!company) {
       return NextResponse.json({ error: "Company not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ company });
-  } catch (error: any) {
-    console.error("Failed to load company:", error);
-    return NextResponse.json({ error: error.message || "Failed to load company" }, { status: 500 });
+    return NextResponse.json({ company }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return dataErrorResponse(error);
   }
 }
 
@@ -60,6 +61,8 @@ export async function GET(request: NextRequest) {
  *     tags: [Data]
  *     summary: Add or update a company
  *     description: Writes to the companies table via BTClientDataAPI. Use `action` "add" (rejects duplicate Abbrv) or "update" (requires `apiId` to locate the row).
+ *     parameters:
+ *       - { in: header, name: X-BT-CSRF, required: true, schema: { type: string, enum: ['1'] } }
  *     requestBody:
  *       required: true
  *       content:
@@ -77,45 +80,32 @@ export async function GET(request: NextRequest) {
  *       200: { description: Saved }
  *       400: { description: Missing rowData / apiId, or invalid action }
  *       401: { description: Not authenticated }
+ *       403: { description: Invalid browser request }
  *       409: { description: A company with this abbreviation already exists }
  *       500: { description: Failed to save company }
  */
 export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const { action, rowData } = body;
-
-    if (!rowData) {
-      return NextResponse.json({ error: "Missing rowData" }, { status: 400 });
+  return dataWrite(request, async ({ action, rowData, apiId }) => {
+    if (!validFields("companies", rowData) || !isClient(rowData.Abbrv) ||
+      typeof rowData["Company Name"] !== "string" || !rowData["Company Name"].trim()) {
+      return invalidWrite("Valid company name and abbreviation required");
     }
 
     if (action === "add") {
+      const code = rowData.Abbrv.toLowerCase();
       const existing = (await readMigratedDataset("companies")).some(
-        (company) => String(company.Abbrv).trim().toLowerCase() ===
-          String(rowData.Abbrv).trim().toLowerCase(),
+        company => String(company.Abbrv).trim().toLowerCase() === code,
       );
-      if (existing) {
-        return NextResponse.json(
-          { error: "A company with this abbreviation already exists" },
-          { status: 409 },
-        );
-      }
+      if (existing) return invalidWrite("A company with this abbreviation already exists", 409);
       const company = await createMigratedRow("companies", rowData);
       return NextResponse.json({ success: true, company });
     }
 
-    if (action === "update") {
-      const apiId = body.apiId;
-      if (!Number.isInteger(apiId) || apiId <= 0) {
-        return NextResponse.json({ error: "Missing company apiId" }, { status: 400 });
-      }
-      const company = await updateMigratedRow("companies", apiId, rowData);
-      return NextResponse.json({ success: true, company });
+    if (action !== "update" || !isRowId(apiId)) return invalidWrite("Invalid action or company apiId");
+    if (!await hasClientRow("companies", rowData.Abbrv, apiId)) {
+      return invalidWrite("Company not found", 404);
     }
-
-    return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-  } catch (error: any) {
-    console.error("Failed to save company:", error);
-    return NextResponse.json({ error: error.message || "Failed to save company" }, { status: 500 });
-  }
+    const company = await updateMigratedRow("companies", apiId, rowData);
+    return NextResponse.json({ success: true, company });
+  });
 }

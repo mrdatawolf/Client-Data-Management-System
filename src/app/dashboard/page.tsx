@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useReducer } from "react";
 import { useRouter } from "next/navigation";
 import { FullPageModal } from "@/components/FullPageModal";
 import { DataTable, SortConfig } from "@/components/DataTable";
@@ -11,7 +11,9 @@ import { TitleEater, V1Celebration } from "@/components/EasterEggs";
 import { AddRecordModal } from "@/components/AddRecordModal";
 import { useTheme } from "@/hooks/useTheme";
 import { PREFERENCE_KEYS, Theme } from "@/types/preferences";
-import type { License } from "@/types/data";
+import {
+  emptyDashboard, loadClients, loadCompany, loadDashboard, loadLicenses, loadPhones, postChange,
+} from "@/lib/dashboard-data";
 import { buildGuacamoleImport, guacamoleImportFileName } from "@/lib/guacamole-export";
 
 const CLIENT_STORAGE_KEY = "selectedClient";
@@ -34,6 +36,36 @@ const DEFAULT_SORTS: Record<string, SortConfig> = {
   callQueuesModal: { key: 'Assigned Call Queues', direction: 'asc' },
 };
 
+// Key results by selection, including a return to the same client after a switch.
+// Ignore late responses even if the browser finishes reading them after cancellation.
+function useClientResource<T>(
+  selection: { client: string },
+  revision: number,
+  load: (client: string, signal: AbortSignal) => Promise<T>,
+) {
+  const [result, setResult] = useState<{
+    selection: typeof selection; revision: number; data?: T; failed?: boolean;
+  }>();
+
+  useEffect(() => {
+    if (!selection.client) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    load(selection.client, signal).then(
+      data => { if (!signal.aborted) setResult({ selection, revision, data }); },
+      () => { if (!signal.aborted) setResult({ selection, revision, failed: true }); },
+    );
+    return () => controller.abort();
+  }, [selection, revision, load]);
+
+  const current = result?.selection === selection ? result : undefined;
+  return {
+    data: current?.data,
+    loading: !!selection.client && current?.revision !== revision,
+    failed: current?.revision === revision && current.failed,
+  };
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
@@ -42,38 +74,26 @@ export default function DashboardPage() {
   const [selectedClient, setSelectedClient] = useState("");
   const [clients, setClients] = useState<Array<{value: string, label: string, group?: string}>>([]);
   const [loading, setLoading] = useState(true);
-  const [externalInfo, setExternalInfo] = useState<any[]>([]);
-  const [coreInfra, setCoreInfra] = useState<any[]>([]);
-  const [workstationsUsers, setWorkstationsUsers] = useState<any[]>([]);
-  const [managedInfo, setManagedInfo] = useState<any[]>([]);
-  const [adminCredentials, setAdminCredentials] = useState<any>({
-    adminEmails: [],
-    voipLogins: [],
-    acronisBackups: [],
-    cloudflareAdmins: []
-  });
-  const [loadingData, setLoadingData] = useState(false);
-  const [guacamoleHosts, setGuacamoleHosts] = useState<any[]>([]);
-  const [devices, setDevices] = useState<any[]>([]);
-  const [containers, setContainers] = useState<any[]>([]);
-  const [vms, setVms] = useState<any[]>([]);
-  const [daemons, setDaemons] = useState<any[]>([]);
-  const [services, setServices] = useState<any[]>([]);
-  const [domains, setDomains] = useState<any[]>([]);
-  const [cameras, setCameras] = useState<any[]>([]);
-  const [emails, setEmails] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
-  const [workstations, setWorkstations] = useState<any[]>([]);
-  const [phoneNumbers, setPhoneNumbers] = useState<any[]>([]);
-  const [websites, setWebsites] = useState<any[]>([]);
-  // Keyed by client so one client's licenses can never show under another
-  const [licensesByClient, setLicensesByClient] = useState<Record<string, { rows?: License[]; error?: string }>>({});
-  const [phoneList, setPhoneList] = useState<{ available: boolean; users: any[]; callQueues: any[] }>(EMPTY_PHONE_LIST);
+  const [clientListFailed, setClientListFailed] = useState(false);
+  const [revision, fetchClientData] = useReducer((n: number) => n + 1, 0);
+  const selection = useMemo(() => ({ client: selectedClient }), [selectedClient]);
+  const dashboard = useClientResource(selection, revision, loadDashboard);
+  const phones = useClientResource(selection, revision, loadPhones);
+  const licenses = useClientResource(selection, revision, loadLicenses);
+  const loadingData = dashboard.loading;
+  const {
+    externalInfo, coreInfra, workstationsUsers, managedInfo, adminCredentials,
+    guacamoleHosts, devices, containers, vms, daemons, services, domains, cameras,
+    emails, users, workstations, phoneNumbers, websites, miscData,
+  } = dashboard.data ?? emptyDashboard;
+  const phoneList = phones.data ?? EMPTY_PHONE_LIST;
+  const phoneLabel = phones.failed ? "Phones unavailable" : phones.loading ? "Loading phones…"
+    : phoneList.available ? "Phones" : "N/A";
   const [whoisAvailable, setWhoisAvailable] = useState(false);
 
   // Modal state
-  const [openModal, setOpenModal] = useState<string | null>(null);
-  const [miscData, setMiscData] = useState<any[]>([]);
+  const [modal, setOpenModal] = useState<string | null>(null);
+  const openModal = dashboard.failed && modal !== "userMenu" ? null : modal;
   const [reportsTab, setReportsTab] = useState<'inactive' | 'missingData' | 'mfaStatus' | 'firmware' | 'resources' | 'passwordAge' | 'win11'>('inactive');
 
   // Add record modal state
@@ -165,338 +185,89 @@ export default function DashboardPage() {
     URL.revokeObjectURL(url);
   }, [selectedClient, guacamoleImport]);
 
-  // Extract data fetching into reusable function - must be defined before handlers that use it
-  const fetchClientData = useCallback(() => {
-    if (!selectedClient) return;
+  // Add forms display thrown validation errors inline. Edits stay open on failure.
+  const saveData = useCallback(async (
+    route: Parameters<typeof postChange>[0],
+    body: object,
+  ) => {
+    await postChange(route, body);
+    fetchClientData();
+    return true;
+  }, []);
 
-    setLoadingData(true);
-
-    // Add cache-busting timestamp to prevent stale data after edits
-    const cacheBuster = `&_t=${Date.now()}`;
-
-    // Loaded separately so a licenses failure can't blank the other data
-    fetch(`/api/data/licenses?client=${encodeURIComponent(selectedClient)}${cacheBuster}`, { cache: 'no-store' })
-      .then(async res => {
-        const result = await res.json();
-        if (!res.ok) throw new Error(result.detail || result.error || `HTTP ${res.status}`);
-        return { rows: result.data || [] };
-      })
-      .catch(err => {
-        console.error("Failed to load licenses:", err);
-        return { error: err instanceof Error ? err.message : String(err) };
-      })
-      .then(result => setLicensesByClient(prev => ({ ...prev, [selectedClient]: result })));
-
-    // Fetch all data in parallel (no-store prevents caching)
-    Promise.all([
-      fetch(`/api/data/external-info?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/core?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/workstations-users?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/managed-info?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/admin-credentials?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/guacamole?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/devices?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/containers?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/vms?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/daemons?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/services?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/domains?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/cameras?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/emails?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/users?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/workstations?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/misc/${selectedClient}?${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/phone-numbers?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/websites?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      // Phone list lives on a file share; a failure here must not blank the other data.
-      fetch(`/api/data/phone-list?client=${encodeURIComponent(selectedClient)}${cacheBuster}`, { cache: 'no-store' })
-        .then(res => res.json())
-        .catch(() => EMPTY_PHONE_LIST)
-    ])
-      .then(([externalData, coreData, wsUsersData, managedData, adminData, guacData, devicesData, containersData, vmsData, daemonsData, servicesData, domainsData, camerasData, emailsData, usersData, workstationsData, miscResult, phoneData, websitesData, phoneListData]) => {
-        setExternalInfo(externalData.data || []);
-        setCoreInfra(coreData.data || []);
-        setWorkstationsUsers(wsUsersData.data || []);
-        setManagedInfo(managedData.data || []);
-        setAdminCredentials({
-          adminEmails: adminData.adminEmails || [],
-          voipLogins: adminData.voipLogins || [],
-          acronisBackups: adminData.acronisBackups || [],
-          cloudflareAdmins: adminData.cloudflareAdmins || []
-        });
-        setGuacamoleHosts(guacData.data || []);
-        setDevices(devicesData.data || []);
-        setContainers(containersData.data || []);
-        setVms(vmsData.data || []);
-        setDaemons(daemonsData.data || []);
-        setServices(servicesData.data || []);
-        setDomains(domainsData.data || []);
-        setCameras(camerasData.data || []);
-        setEmails(emailsData.data || []);
-        setUsers(usersData.data || []);
-        setWorkstations(workstationsData.data || []);
-        setMiscData((miscResult.data || []).map((row: any, idx: number) => ({ ...row, _rowIndex: idx })));
-        setPhoneNumbers(phoneData.data || []);
-        setWebsites(websitesData.data || []);
-        setPhoneList(phoneListData?.available
-          ? { available: true, users: phoneListData.users || [], callQueues: phoneListData.callQueues || [] }
-          : EMPTY_PHONE_LIST);
-        setLoadingData(false);
-      })
-      .catch(err => {
-        console.error("Failed to load data:", err);
-        setExternalInfo([]);
-        setCoreInfra([]);
-        setWorkstationsUsers([]);
-        setManagedInfo([]);
-        setAdminCredentials({
-          adminEmails: [],
-          voipLogins: [],
-          acronisBackups: [],
-          cloudflareAdmins: []
-        });
-        setGuacamoleHosts([]);
-        setDevices([]);
-        setContainers([]);
-        setVms([]);
-        setDaemons([]);
-        setServices([]);
-        setDomains([]);
-        setCameras([]);
-        setEmails([]);
-        setUsers([]);
-        setWorkstations([]);
-        setMiscData([]);
-        setPhoneNumbers([]);
-        setWebsites([]);
-        setPhoneList(EMPTY_PHONE_LIST);
-        setLoadingData(false);
-      });
-  }, [selectedClient]);
-
-  // Handle inline cell edit - save to Excel via API
-  const handleCellEdit = useCallback(async (
-    fileKey: string,
-    row: any,
-    columnKey: string,
-    newValue: any,
-    identifierKeys: string[]
-  ): Promise<boolean> => {
-    const rowIdentifier: Record<string, any> = {};
-    for (const key of identifierKeys) {
-      if (row[key] !== undefined) {
-        rowIdentifier[key] = row[key];
-      }
-    }
-
+  const saveExisting = useCallback(async (
+    route: Parameters<typeof postChange>[0],
+    body: object,
+  ) => {
     try {
-      const response = await fetch('/api/data/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'updateCell',
-          fileKey,
-          apiId: row._apiId,
-          rowIdentifier,
-          columnKey,
-          newValue,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        alert(`Failed to save: ${result.error}`);
-        return false;
-      }
+      return await saveData(route, body);
     } catch (error) {
-      console.error('Failed to save edit:', error);
-      alert('Failed to save changes. Please try again.');
+      alert(error instanceof Error ? error.message : 'Failed to save changes.');
       return false;
     }
-  }, [fetchClientData]);
+  }, [saveData]);
 
-  // Handle workstationsUsers cell edit - routes to correct Excel file based on field
+  const handleCellEdit = useCallback((
+    fileKey: string, row: any, columnKey: string, newValue: unknown,
+  ) => saveExisting("update", {
+    action: "updateCell", fileKey, apiId: row._apiId, client: selectedClient, columnKey, newValue,
+  }), [selectedClient, saveExisting]);
+
   const handleWorkstationsUsersEdit = useCallback(async (
-    row: any,
-    columnKey: string,
-    newValue: any
-  ): Promise<boolean> => {
+    row: any, columnKey: string, newValue: unknown,
+  ) => {
     const workstationFields: Record<string, string> = {
-      'computerName': 'Computer Name',
-      'ipAddress': 'IP Address',
-      'cpu': 'CPU',
-      'serviceTag': 'Service Tag',
-      'description': 'Description',
-      'win11Capable': 'Win11 Capable',
+      computerName: "Computer Name", ipAddress: "IP Address", cpu: "CPU",
+      serviceTag: "Service Tag", description: "Description", win11Capable: "Win11 Capable",
     };
-
     const userFields: Record<string, string> = {
-      'username': 'Login',
-      'fullName': 'Name',
-      'phone': 'Phone',
-      'location': 'SubName',
+      username: "Login", fullName: "Name", phone: "Phone", location: "SubName",
     };
-
-    let fileKey: string;
-    let excelColumnKey: string;
-    let rowIdentifier: Record<string, any>;
-
-    if (workstationFields[columnKey]) {
-      fileKey = 'workstations';
-      excelColumnKey = workstationFields[columnKey];
-      rowIdentifier = {
-        'Client': row._wsClient,
-        'Computer Name': row._wsComputerName,
-      };
-    } else if (userFields[columnKey]) {
-      fileKey = 'users';
-      excelColumnKey = userFields[columnKey];
-      rowIdentifier = {
-        'Client': row._userClient,
-        'Login': row._userLogin,
-      };
-
-      if (!row._userLogin) {
-        alert('Cannot edit user fields - no user is assigned to this workstation.');
-        return false;
-      }
-    } else {
-      console.warn(`Unknown column key for workstationsUsers: ${columnKey}`);
+    if (Object.hasOwn(workstationFields, columnKey)) {
+      return handleCellEdit("workstations", { _apiId: row._wsApiId }, workstationFields[columnKey], newValue);
+    }
+    if (!Object.hasOwn(userFields, columnKey)) return false;
+    if (!row._userLogin || !row._userApiId) {
+      alert("Cannot edit user fields - no user is assigned to this workstation.");
       return false;
     }
+    return handleCellEdit("users", { _apiId: row._userApiId }, userFields[columnKey], newValue);
+  }, [handleCellEdit]);
 
-    try {
-      const response = await fetch('/api/data/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'updateCell',
-          fileKey,
-          apiId: fileKey === 'workstations' ? row._wsApiId : row._userApiId,
-          rowIdentifier,
-          columnKey: excelColumnKey,
-          newValue,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        alert(`Failed to save: ${result.error}`);
-        return false;
-      }
-    } catch (error) {
-      console.error('Failed to save edit:', error);
-      alert('Failed to save changes. Please try again.');
-      return false;
-    }
-  }, [fetchClientData]);
-
-  // Handle externalInfo cell edit - routes IntIP to Core file
   const handleExternalInfoEdit = useCallback(async (
-    row: any,
-    columnKey: string,
-    newValue: any
-  ): Promise<boolean> => {
-    let fileKey: string;
-    let excelColumnKey: string;
-    let rowIdentifier: Record<string, any>;
-
-    if (columnKey === 'IntIP') {
-      if (!row._coreName) {
-        alert('Cannot edit Internal IP - no matching core infrastructure item found.');
-        return false;
-      }
-      fileKey = 'core';
-      excelColumnKey = 'IP address';
-      rowIdentifier = {
-        'Client': row._coreClient,
-        'Name': row._coreName,
-      };
-    } else {
-      fileKey = 'externalInfo';
-      excelColumnKey = columnKey;
-      rowIdentifier = {
-        'Client': row.Client,
-        'SubName': row.SubName,
-        'Device Type': row['Device Type'],
-      };
-    }
-
-    try {
-      const response = await fetch('/api/data/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'updateCell',
-          fileKey,
-          apiId: columnKey === 'IntIP' ? row._coreApiId : row._apiId,
-          rowIdentifier,
-          columnKey: excelColumnKey,
-          newValue,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        alert(`Failed to save: ${result.error}`);
-        return false;
-      }
-    } catch (error) {
-      console.error('Failed to save edit:', error);
-      alert('Failed to save changes. Please try again.');
+    row: any, columnKey: string, newValue: unknown,
+  ) => {
+    if (columnKey !== "IntIP") return handleCellEdit("externalInfo", row, columnKey, newValue);
+    if (!row._coreName || !row._coreApiId) {
+      alert("Cannot edit Internal IP - no matching core infrastructure item found.");
       return false;
     }
-  }, [fetchClientData]);
+    return handleCellEdit("core", { _apiId: row._coreApiId }, "IP address", newValue);
+  }, [handleCellEdit]);
 
-  // Handle adding a new record
-  const handleAddRecord = useCallback(async (
-    fileKey: string,
-    rowData: Record<string, any>
-  ): Promise<boolean> => {
-    try {
-      const response = await fetch('/api/data/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'addRow',
-          fileKey,
-          rowData,
-        }),
-      });
+  const handleAddRecord = (fileKey: string, rowData: object) =>
+    saveData("update", { action: "addRow", fileKey, rowData });
 
-      const result = await response.json();
+  const handleInactivate = (fileKey: string, row: any) =>
+    saveExisting("update", {
+      action: "setInactive", fileKey, apiId: row._apiId ?? row._wsApiId, client: selectedClient,
+    });
 
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        throw new Error(result.error || 'Failed to add record');
-      }
-    } catch (error: any) {
-      console.error('Failed to add record:', error);
-      throw error;
-    }
-  }, [fetchClientData]);
+  const miscRoute = `misc/${encodeURIComponent(selectedClient)}` as const;
+  const handleMiscCellEdit = (row: any, columnKey: string, newValue: unknown) =>
+    saveExisting(miscRoute, { action: "updateCell", apiId: row._apiId, columnKey, newValue });
+
+  const handleMiscAddRow = (rowData: object) => saveData(miscRoute, { action: "addRow", rowData });
+
+  const handleMiscDeleteRow = (row: any) =>
+    saveExisting(miscRoute, { action: "deleteRow", apiId: row._apiId });
 
   const refreshClients = useCallback(async () => {
     try {
-      const clientsRes = await fetch('/api/data/clients');
-      const clientsData = await clientsRes.json();
-      setClients(clientsData.clients || []);
-    } catch (error) {
-      console.error('Failed to reload clients:', error);
+      setClients(await loadClients());
+      setClientListFailed(false);
+    } catch {
+      setClientListFailed(true);
     }
   }, []);
 
@@ -504,55 +275,26 @@ export default function DashboardPage() {
     data: Record<string, any>
   ): Promise<boolean> => {
     const client = clients.find(c => c.label === data.companyLabel);
-    if (!client) {
-      throw new Error('Company not found');
-    }
-
-    const response = await fetch(`/api/data/companies?abbrv=${encodeURIComponent(client.value)}`);
-    const result = await response.json();
-
-    if (!response.ok || !result.company) {
-      throw new Error(result.error || 'Failed to load company details');
-    }
-
+    if (!client) throw new Error("Company not found");
+    const company = await loadCompany(client.value);
     setCompanyEditTarget(client.value);
-    setCompanyEditData(result.company);
-    setCompanyModalMode('update');
+    setCompanyEditData(company);
+    setCompanyModalMode("update");
     return true;
   }, [clients]);
 
   const handleCompanySave = useCallback(async (
-    mode: 'add' | 'update',
+    mode: "add" | "update",
     data: Record<string, any>
   ): Promise<boolean> => {
-    try {
-      const response = await fetch('/api/data/companies', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: mode,
-          apiId: mode === 'update' ? companyEditData?._apiId : undefined,
-          rowData: data,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.error || 'Failed to save company');
-      }
-
-      await refreshClients();
-
-      if (mode === 'update' && companyEditTarget) {
-        setSelectedClient(companyEditTarget);
-      }
-
-      return true;
-    } catch (error: any) {
-      console.error('Failed to save company:', error);
-      throw error;
-    }
+    await postChange("companies", {
+      action: mode,
+      apiId: mode === "update" ? companyEditData?._apiId : undefined,
+      rowData: data,
+    });
+    await refreshClients();
+    if (mode === "update" && companyEditTarget) setSelectedClient(companyEditTarget);
+    return true;
   }, [refreshClients, companyEditTarget, companyEditData]);
 
   // Handle whois autopopulate for websites modal
@@ -578,137 +320,6 @@ export default function DashboardPage() {
 
     return result;
   }, []);
-
-  // Handle marking a record as inactive (archive)
-  const handleInactivate = useCallback(async (
-    fileKey: string,
-    row: any,
-    identifierKeys: string[],
-    inactiveColumn?: string
-  ): Promise<boolean> => {
-    const rowIdentifier: Record<string, any> = {};
-    for (const key of identifierKeys) {
-      if (row[key] !== undefined) {
-        rowIdentifier[key] = row[key];
-      }
-    }
-
-    try {
-      const response = await fetch('/api/data/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'setInactive',
-          fileKey,
-          apiId: row._apiId ?? row._wsApiId,
-          rowIdentifier,
-          inactive: 1,
-          ...(inactiveColumn && { inactiveColumn }),
-        }),
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        alert(`Failed to archive: ${result.error}`);
-        return false;
-      }
-    } catch (error) {
-      console.error('Failed to archive record:', error);
-      alert('Failed to archive. Please try again.');
-      return false;
-    }
-  }, [fetchClientData]);
-
-  // Handle misc cell edit - uses per-client misc endpoint
-  const handleMiscCellEdit = useCallback(async (
-    row: any,
-    columnKey: string,
-    newValue: any
-  ): Promise<boolean> => {
-    if (!selectedClient) return false;
-    try {
-      const response = await fetch(`/api/data/misc/${selectedClient}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'updateCell',
-          apiId: row._apiId,
-          columnKey,
-          newValue,
-        }),
-      });
-      const result = await response.json();
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        alert(`Failed to save: ${result.error}`);
-        return false;
-      }
-    } catch (error) {
-      console.error('Failed to save misc edit:', error);
-      alert('Failed to save changes. Please try again.');
-      return false;
-    }
-  }, [selectedClient, fetchClientData]);
-
-  const handleMiscAddRow = useCallback(async (
-    rowData: Record<string, any>
-  ): Promise<boolean> => {
-    if (!selectedClient) return false;
-    try {
-      const response = await fetch(`/api/data/misc/${selectedClient}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'addRow',
-          rowData,
-        }),
-      });
-      const result = await response.json();
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        throw new Error(result.error || 'Failed to add record');
-      }
-    } catch (error: any) {
-      console.error('Failed to add misc record:', error);
-      throw error;
-    }
-  }, [selectedClient, fetchClientData]);
-
-  const handleMiscDeleteRow = useCallback(async (
-    row: any
-  ): Promise<boolean> => {
-    if (!selectedClient) return false;
-    try {
-      const response = await fetch(`/api/data/misc/${selectedClient}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'deleteRow',
-          apiId: row._apiId,
-        }),
-      });
-      const result = await response.json();
-      if (result.success) {
-        fetchClientData();
-        return true;
-      } else {
-        alert(`Failed to delete: ${result.error}`);
-        return false;
-      }
-    } catch (error) {
-      console.error('Failed to delete misc record:', error);
-      alert('Failed to delete. Please try again.');
-      return false;
-    }
-  }, [selectedClient, fetchClientData]);
 
   // Save selected client to localStorage and server
   const saveClientPreference = useCallback(async (client: string) => {
@@ -738,6 +349,8 @@ export default function DashboardPage() {
 
   // Handle client selection change
   const handleClientChange = useCallback((client: string) => {
+    setOpenModal(null);
+    setAddModalType(null);
     setSelectedClient(client);
     if (client) {
       saveClientPreference(client);
@@ -745,6 +358,8 @@ export default function DashboardPage() {
   }, [saveClientPreference]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     // Check authentication via API (supports runtime DISABLE_AUTH)
     const checkAuthAndLoadClients = async () => {
       try {
@@ -768,11 +383,8 @@ export default function DashboardPage() {
         }
 
         // Load clients
-        const clientsRes = await fetch("/api/data/clients");
-        const clientsData = await clientsRes.json();
-        const clientList = clientsData.clients || [];
+        const clientList = await loadClients(signal);
         setClients(clientList);
-        setLoading(false);
 
         // Priority: 1. Server preference, 2. localStorage, 3. env default
         let savedClient = "";
@@ -801,6 +413,9 @@ export default function DashboardPage() {
         if (!savedClient) {
           savedClient = process.env.NEXT_PUBLIC_DEFAULT_COMPANY || "";
         }
+
+        if (signal.aborted) return;
+        setLoading(false);
 
         // Validate that the saved client exists in the list
         if (savedClient && clientList.some((c: { value: string }) => c.value === savedClient)) {
@@ -848,47 +463,16 @@ export default function DashboardPage() {
         } catch {
           // Silently ignore - whois just won't be available
         }
-      } catch (err) {
-        console.error("Failed to load:", err);
+      } catch {
+        if (signal.aborted) return;
+        setClientListFailed(true);
         setLoading(false);
       }
     };
 
     checkAuthAndLoadClients();
+    return () => controller.abort();
   }, [router]);
-
-  // Fetch data when client is selected
-  useEffect(() => {
-    if (selectedClient) {
-      fetchClientData();
-    } else {
-      setExternalInfo([]);
-      setCoreInfra([]);
-      setWorkstationsUsers([]);
-      setManagedInfo([]);
-      setAdminCredentials({
-        adminEmails: [],
-        voipLogins: [],
-        acronisBackups: [],
-        cloudflareAdmins: []
-      });
-      setGuacamoleHosts([]);
-      setDevices([]);
-      setContainers([]);
-      setVms([]);
-      setDaemons([]);
-      setServices([]);
-      setDomains([]);
-      setCameras([]);
-      setEmails([]);
-      setUsers([]);
-      setWorkstations([]);
-      setMiscData([]);
-      setPhoneNumbers([]);
-      setWebsites([]);
-      setPhoneList(EMPTY_PHONE_LIST);
-    }
-  }, [selectedClient, fetchClientData]);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -899,7 +483,9 @@ export default function DashboardPage() {
   if (!user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
-        <p className="text-foreground">Loading...</p>
+        {clientListFailed
+          ? <button onClick={() => window.location.reload()}>Unable to load dashboard. Retry</button>
+          : <p className="text-foreground">Loading...</p>}
       </div>
     );
   }
@@ -1007,7 +593,7 @@ export default function DashboardPage() {
               </div>
             )}
             {/* Navigation Buttons */}
-            {selectedClient && (
+            {selectedClient && dashboard.data && (
               <div className="flex flex-1 gap-1 ml-2 border-l border-gray-300 dark:border-gray-600 pl-2">
                 {/* Guacamole Button - Opens URL from GuacamoleHosts */}
                 {guacamoleHosts.length > 0 && guacamoleHosts[0]?.['Cloud Name'] && (
@@ -1046,10 +632,10 @@ export default function DashboardPage() {
                     { id: 'usersModal', label: 'Users', menuLabel: 'Users' },
                     {
                       id: 'phoneListModal',
-                      label: phoneList.available ? 'Phones' : 'N/A',
-                      menuLabel: 'Phones',
-                      title: phoneList.available ? 'Phone system user list' : 'No phone list for this client',
-                      disabled: !phoneList.available,
+                      label: phoneLabel,
+                      menuLabel: phoneLabel === 'N/A' ? 'Phones (N/A)' : phoneLabel,
+                      title: phoneLabel === 'N/A' ? 'No phone list for this client' : phoneLabel,
+                      disabled: phones.loading || !phoneList.available,
                     },
                     { id: 'devices', label: 'Dev', menuLabel: 'Devices' },
                     { id: 'vms', label: 'VMs', menuLabel: 'VMs' },
@@ -1173,9 +759,27 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      {clientListFailed && (
+        <div role="alert" className="px-4 py-2 bg-amber-100 text-amber-950 text-sm">
+          Unable to load the client list.{" "}
+          <button className="underline" onClick={refreshClients}>Retry</button>
+        </div>
+      )}
+      {phones.failed && !dashboard.failed && (
+        <div role="alert" className="px-4 py-2 bg-amber-100 text-amber-950 text-sm">
+          Phones and Call Queues are unavailable.{" "}
+          <button className="underline" onClick={fetchClientData}>Retry</button>
+        </div>
+      )}
+
       {/* Main Content - Full Width, No Scroll */}
       <main className="flex-1 overflow-hidden p-3 flex flex-col">
-        {selectedClient ? (
+        {dashboard.failed ? (
+          <div role="alert" className="m-auto text-center text-gray-900 dark:text-gray-100">
+            Unable to load client data.{" "}
+            <button className="underline" onClick={() => { setOpenModal(null); fetchClientData(); }}>Retry</button>
+          </div>
+        ) : selectedClient ? (
           <div className="flex-1 flex flex-col gap-3 overflow-hidden">
 
             {/* Top Row: Core Infrastructure and Workstations + Users side by side - 70% height */}
@@ -1505,9 +1109,9 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('coreInfra')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('core', row, columnKey, newValue, ['Client', 'Name', 'IP address'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('core', row, columnKey, newValue)}
           onAdd={() => setAddModalType('core')}
-          onInactivate={(row) => handleInactivate('core', row, ['Client', 'Name', 'IP address'])}
+          onInactivate={(row) => handleInactivate('core', row)}
         />
       </FullPageModal>
 
@@ -1536,7 +1140,7 @@ export default function DashboardPage() {
           onSortChange={handleSortChange}
           editable={true}
           onCellEdit={handleWorkstationsUsersEdit}
-          onInactivate={(row) => handleInactivate('workstations', { Client: row._wsClient, 'Computer Name': row._wsComputerName, _apiId: row._wsApiId }, ['Client', 'Computer Name'])}
+          onInactivate={(row) => handleInactivate('workstations', { Client: row._wsClient, 'Computer Name': row._wsComputerName, _apiId: row._wsApiId })}
           expandable={true}
           expandedRowRenderer={(row) => (
             <div>
@@ -1609,7 +1213,7 @@ export default function DashboardPage() {
           editable={true}
           onCellEdit={handleExternalInfoEdit}
           onAdd={() => setAddModalType('externalInfo')}
-          onInactivate={(row) => handleInactivate('externalInfo', row, ['Client', 'SubName', 'Device Type'])}
+          onInactivate={(row) => handleInactivate('externalInfo', row)}
         />
       </FullPageModal>
 
@@ -1639,9 +1243,9 @@ export default function DashboardPage() {
           enableSearch={true}
           enableExport={true}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('managedInfo', row, columnKey, newValue, ['Client', 'Provider'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('managedInfo', row, columnKey, newValue)}
           onAdd={() => setAddModalType('managedInfo')}
-          onInactivate={(row) => handleInactivate('managedInfo', row, ['Client', 'Provider'])}
+          onInactivate={(row) => handleInactivate('managedInfo', row)}
         />
       </FullPageModal>
 
@@ -1667,9 +1271,9 @@ export default function DashboardPage() {
                 ]}
                 onAdd={() => setAddModalType('adminEmails')}
                 hidePagination
-                onInactivate={(row) => handleInactivate('adminEmails', row, ['Client', 'Email'])}
+                onInactivate={(row) => handleInactivate('adminEmails', row)}
                 editable={true}
-                onCellEdit={(row, columnKey, newValue) => handleCellEdit('adminEmails', row, columnKey, newValue, ['Client', 'Email'])}
+                onCellEdit={(row, columnKey, newValue) => handleCellEdit('adminEmails', row, columnKey, newValue)}
               />
             </div>
           </div>
@@ -1692,9 +1296,9 @@ export default function DashboardPage() {
                   onAdd={() => setAddModalType('adminVoipLogins')}
                   hidePagination
                   enableExport={false}
-                  onInactivate={(row) => handleInactivate('adminVoipLogins', row, ['Client', 'Provider', 'Login'])}
+                  onInactivate={(row) => handleInactivate('adminVoipLogins', row)}
                   editable={true}
-                  onCellEdit={(row, columnKey, newValue) => handleCellEdit('adminVoipLogins', row, columnKey, newValue, ['Client', 'Provider', 'Login'])}
+                  onCellEdit={(row, columnKey, newValue) => handleCellEdit('adminVoipLogins', row, columnKey, newValue)}
                 />
               </div>
             </div>
@@ -1718,9 +1322,9 @@ export default function DashboardPage() {
                   onAdd={() => setAddModalType('acronisBackups')}
                   hidePagination
                   enableExport={false}
-                  onInactivate={(row) => handleInactivate('acronisBackups', row, ['Client', 'UserName'])}
+                  onInactivate={(row) => handleInactivate('acronisBackups', row)}
                   editable={true}
-                  onCellEdit={(row, columnKey, newValue) => handleCellEdit('acronisBackups', row, columnKey, newValue, ['Client', 'UserName'])}
+                  onCellEdit={(row, columnKey, newValue) => handleCellEdit('acronisBackups', row, columnKey, newValue)}
                 />
               </div>
             </div>
@@ -1740,9 +1344,9 @@ export default function DashboardPage() {
                   onAdd={() => setAddModalType('cloudflareAdmins')}
                   hidePagination
                   enableExport={false}
-                  onInactivate={(row) => handleInactivate('cloudflareAdmins', row, ['Client', 'username'])}
+                  onInactivate={(row) => handleInactivate('cloudflareAdmins', row)}
                   editable={true}
-                  onCellEdit={(row, columnKey, newValue) => handleCellEdit('cloudflareAdmins', row, columnKey, newValue, ['Client', 'username'])}
+                  onCellEdit={(row, columnKey, newValue) => handleCellEdit('cloudflareAdmins', row, columnKey, newValue)}
                 />
               </div>
             </div>
@@ -1807,9 +1411,9 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('devices')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('devices', row, columnKey, newValue, ['client', 'Name'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('devices', row, columnKey, newValue)}
           onAdd={() => setAddModalType('devices')}
-          onInactivate={(row) => handleInactivate('devices', row, ['client', 'Name'])}
+          onInactivate={(row) => handleInactivate('devices', row)}
         />
       </FullPageModal>
 
@@ -1853,8 +1457,8 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('acronisDetail')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('acronisBackups', row, columnKey, newValue, ['Client', 'UserName'])}
-          onInactivate={(row) => handleInactivate('acronisBackups', row, ['Client', 'UserName'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('acronisBackups', row, columnKey, newValue)}
+          onInactivate={(row) => handleInactivate('acronisBackups', row)}
         />
       </FullPageModal>
 
@@ -1885,9 +1489,9 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('emails')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('emails', row, columnKey, newValue, ['Client', 'Email'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('emails', row, columnKey, newValue)}
           onAdd={() => setAddModalType('emails')}
-          onInactivate={(row) => handleInactivate('emails', row, ['Client', 'Email'])}
+          onInactivate={(row) => handleInactivate('emails', row)}
         />
       </FullPageModal>
 
@@ -1913,9 +1517,9 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('servicesModal')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('services', row, columnKey, newValue, ['Client', 'Service'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('services', row, columnKey, newValue)}
           onAdd={() => setAddModalType('services')}
-          onInactivate={(row) => handleInactivate('services', row, ['Client', 'Service'])}
+          onInactivate={(row) => handleInactivate('services', row)}
         />
       </FullPageModal>
 
@@ -1949,9 +1553,9 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('websitesModal')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('websites', row, columnKey, newValue, ['Client', 'DNS Host', 'URL'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('websites', row, columnKey, newValue)}
           onAdd={() => setAddModalType('websites')}
-          onInactivate={(row) => handleInactivate('websites', row, ['Client', 'DNS Host', 'URL'], 'Is Inactive')}
+          onInactivate={(row) => handleInactivate('websites', row)}
         />
       </FullPageModal>
 
@@ -1981,9 +1585,9 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('camerasModal')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('cameras', row, columnKey, newValue, ['Client', 'Name'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('cameras', row, columnKey, newValue)}
           onAdd={() => setAddModalType('cameras')}
-          onInactivate={(row) => handleInactivate('cameras', row, ['Client', 'Name'])}
+          onInactivate={(row) => handleInactivate('cameras', row)}
         />
       </FullPageModal>
 
@@ -1994,19 +1598,19 @@ export default function DashboardPage() {
       >
         <LicensesView
           key={selectedClient}
-          licenses={licensesByClient[selectedClient]?.rows}
-          error={licensesByClient[selectedClient]?.error}
+          licenses={licenses.data}
+          error={licenses.failed ? "Unable to load licenses. Refresh to retry." : undefined}
           onAdd={(vendor = '', product = '') => {
             setLicensePrefill({ vendor, product });
             setAddModalType('licenses');
           }}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('licenses', row, columnKey, newValue, ['Client', 'Vendor', 'Product'])}
-          onInactivate={(row) => handleInactivate('licenses', row, ['Client', 'Vendor', 'Product'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('licenses', row, columnKey, newValue)}
+          onInactivate={(row) => handleInactivate('licenses', row)}
         />
       </FullPageModal>
 
       <FullPageModal
-        isOpen={openModal === 'phoneListModal'}
+        isOpen={openModal === 'phoneListModal' && phoneList.available}
         onClose={() => setOpenModal(null)}
         title={`Phone List - ${selectedClient}`}
       >
@@ -2034,6 +1638,7 @@ export default function DashboardPage() {
           ]}
           enableSearch={true}
           enableExport={true}
+          copyReadOnly
           tableId="phoneListModal"
           defaultSort={getSortConfig('phoneListModal')}
           onSortChange={handleSortChange}
@@ -2041,7 +1646,7 @@ export default function DashboardPage() {
       </FullPageModal>
 
       <FullPageModal
-        isOpen={openModal === 'callQueuesModal'}
+        isOpen={openModal === 'callQueuesModal' && phoneList.available}
         onClose={() => setOpenModal('phoneListModal')}
         title={`Call Queues - ${selectedClient}`}
       >
@@ -2056,6 +1661,7 @@ export default function DashboardPage() {
           ]}
           enableSearch={true}
           enableExport={true}
+          copyReadOnly
           tableId="callQueuesModal"
           defaultSort={getSortConfig('callQueuesModal')}
           onSortChange={handleSortChange}
@@ -2090,9 +1696,9 @@ export default function DashboardPage() {
           defaultSort={getSortConfig('usersModal')}
           onSortChange={handleSortChange}
           editable={true}
-          onCellEdit={(row, columnKey, newValue) => handleCellEdit('users', row, columnKey, newValue, ['Client', 'Login'])}
+          onCellEdit={(row, columnKey, newValue) => handleCellEdit('users', row, columnKey, newValue)}
           onAdd={() => setAddModalType('users')}
-          onInactivate={(row) => handleInactivate('users', row, ['Client', 'Login'])}
+          onInactivate={(row) => handleInactivate('users', row)}
           expandable={true}
           expandedRowRenderer={(row) => (
             <div>
@@ -2176,8 +1782,8 @@ export default function DashboardPage() {
               defaultSort={getSortConfig('domainAD')}
               onSortChange={handleSortChange}
               editable={true}
-              onCellEdit={(row, columnKey, newValue) => handleCellEdit('core', row, columnKey, newValue, ['Client', 'Name', 'IP address'])}
-              onInactivate={(row) => handleInactivate('core', row, ['Client', 'Name', 'IP address'])}
+              onCellEdit={(row, columnKey, newValue) => handleCellEdit('core', row, columnKey, newValue)}
+              onInactivate={(row) => handleInactivate('core', row)}
             />
           </div>
         </div>
@@ -2213,10 +1819,10 @@ export default function DashboardPage() {
           onSortChange={handleSortChange}
           editable={true}
           onCellEdit={(row, columnKey, newValue) =>
-            handleCellEdit('workstations', row, columnKey, newValue, ['Client', 'Computer Name'])
+            handleCellEdit('workstations', row, columnKey, newValue)
           }
           onAdd={() => setAddModalType('workstations')}
-          onInactivate={(row) => handleInactivate('workstations', row, ['Client', 'Computer Name'])}
+          onInactivate={(row) => handleInactivate('workstations', row)}
           expandable={true}
           expandedRowRenderer={(row) => (
             <div>

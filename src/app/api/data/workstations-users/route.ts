@@ -1,3 +1,4 @@
+import { dataErrorResponse } from "@/lib/data/api-client";
 import { NextRequest, NextResponse } from "next/server";
 import { readMigratedDataset } from "@/lib/data/silver-datasets";
 
@@ -85,10 +86,6 @@ export async function GET(request: NextRequest) {
       count: merged.length,
     });
   } catch (error) {
-    console.error("Error loading workstations/users:", error);
-    return NextResponse.json(
-      { error: "Failed to load workstations/users", detail: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
-    );
+    return dataErrorResponse(error);
   }
 }

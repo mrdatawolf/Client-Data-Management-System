@@ -348,7 +348,7 @@ function toApiShape(
 }
 
 export function resolveDatasetKey(fileKey: string): MigratedDatasetKey | undefined {
-  return FILE_KEY_ALIASES[fileKey];
+  return Object.hasOwn(FILE_KEY_ALIASES, fileKey) ? FILE_KEY_ALIASES[fileKey] : undefined;
 }
 
 export async function createMigratedRow(

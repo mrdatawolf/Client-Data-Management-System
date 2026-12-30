@@ -5,22 +5,12 @@
 CDMS is a Next.js (App Router) web application, optionally packaged as an
 Electron desktop app, sitting between Biztech staff and two backing stores:
 
-- **BTClientDataAPI** (sister project, separate deployment) — the system of
-  record for client infrastructure data. Reached over HTTP at
-  `DATA_API_BASE_URL` (e.g. `http://192.168.203.238:7310`). CDMS is a client
-  of this API, not a co-owner of its schema.
-- **Local SQLite** (`better-sqlite3`) — owns local identities (`AUTH_DB_PATH`,
-  default `./data/auth.db`) and user preferences. This has already fully
-  migrated off Excel/flat files; it is local to each CDMS deployment, not
-  shared with BTClientDataAPI.
-- **Legacy Excel workbooks** — the original data store for client
-  infrastructure data, retired (see "Migration state" below). `Examples/`
-  still holds sample `.xlsx` files for reference; the app no longer reads
-  them.
-- **Phone list share** (`PHONE_LIST`) — a read-only folder of phone-system
-  user exports, one `<client abbreviation>.xlsx` per client (sheets "Users"
-  and "Call Queues"). It is read with `exceljs`. This is the only `.xlsx`
-  the app reads, and it never writes to it.
+- **BTClientDataAPI** owns client records, including read-only phone users and
+  call queues. Only the Next.js server calls it, over verified HTTPS on the
+  shared loopback interface. CDMS has no workbook or API database dependency
+  on disk. The API owner imports static phone exports separately.
+- **Local SQLite** (`better-sqlite3`) stores identities and user preferences.
+  Each deployment manages its own `AUTH_DB_PATH` (default `./data/auth.db`).
 
 ## Major components
 
@@ -39,13 +29,11 @@ Electron desktop app, sitting between Biztech staff and two backing stores:
     it defines the BTClientDataAPI table name, the table-field ↔ UI-field
     (legacy Excel-column-shaped) mapping, and which fields are numeric.
     `readMigratedDataset`/`readApiDataset` always read through the API.
-  - `api-client.ts` — thin typed HTTP client for BTClientDataAPI
-    (list/create/update/archive `SilverRow`s), including timeout and error
-    handling.
-  - `phone-list.ts` — reads `<PHONE_LIST>/<client>.xlsx` for
-    `/api/data/phone-list` (dashboard Phones / Call Queues modals). It
-    validates the abbreviation, confines paths to `PHONE_LIST`, and returns
-    `{ available: false }` when no file exists.
+  - `api-client.ts` handles approved list, create, update, archive and
+    phone requests, credential injection, timeouts and service errors.
+  - `phone-list.ts` handles the dedicated `/api/data/phone-list` response.
+    A missing import disables Phones. An empty import remains available.
+    A failed request shows a separate error.
   - `registry.ts` — cross-cutting health/status check for every configured
     data source (the SQLite auth/preferences DBs and the API), consumed by
     `src/instrumentation.ts` and `/api/health`.
@@ -71,9 +59,11 @@ Electron desktop app, sitting between Biztech staff and two backing stores:
 - `src/proxy.ts` is the single enforcement point for authentication; new API
   routes are protected automatically and should not add their own
   per-route auth (see `docs/DEVELOPMENT.md`).
-- BTClientDataAPI is trusted network-internal infrastructure (corporate
-  firewall), reached over plain HTTP; it is a separate deployment with its
-  own security posture, out of scope for this repository.
+- CDMS verifies the technician session. Data writes also require a trusted
+  browser origin, CSRF header and allowed operation. The server supplies
+  its own bearer credential to the configured API. The API verifies the
+  service and limits writes by method and table. Neither operator access
+  nor a technician identity is implied by the service credential.
 - The break-glass admin (`FALLBACK_ADMIN_USERNAME`/`PASSWORD` in `.env`) is a
   deliberate break-glass path independent of the orchestrator and DB.
 
@@ -85,10 +75,9 @@ removed (`tasks/completed/TASK-001-retire-excel-data-path.md`). All 23
 datasets (including `miscRows`) are served by BTClientDataAPI. Row-level data
 in BTClientDataAPI is not guaranteed to match the old Excel files — that
 divergence was accepted as out of scope for the retirement; the database is
-the source of truth going forward. One known minor gap: the `acronis_backups`
-table doesn't have an `encrypt_pw_7` column, so that one field is
-write-only-to-nothing until BTClientDataAPI's source Excel header (and a
-reseed) adds it.
+the source of truth going forward. The API demo
+schema lacks `acronis_backups.encrypt_pw_7`. Verify actual column support
+before testing that optional field on a deployment.
 
 ## Authentication and sign-out
 

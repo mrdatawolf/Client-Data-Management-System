@@ -1,3 +1,4 @@
+import { dataErrorResponse } from "@/lib/data/api-client";
 import { NextRequest, NextResponse } from "next/server";
 import { readMigratedDataset } from "@/lib/data/silver-datasets";
 
@@ -7,7 +8,7 @@ import { readMigratedDataset } from "@/lib/data/silver-datasets";
  *   get:
  *     tags: [Data]
  *     summary: List all clients
- *     description: Returns clients from companies.xlsx as dropdown-ready options, sorted by label.
+ *     description: Returns clients from the data API as dropdown-ready options, sorted by label.
  *     responses:
  *       200:
  *         description: List of clients
@@ -25,7 +26,7 @@ import { readMigratedDataset } from "@/lib/data/silver-datasets";
  *                       label: { type: string, example: Vance Industries (VANCE) }
  *                       group: { type: string }
  *       401: { description: Not authenticated }
- *       500: { description: Failed to load clients }
+ *       503: { description: Data service unavailable }
  */
 export async function GET(request: NextRequest) {
   try {
@@ -40,7 +41,6 @@ export async function GET(request: NextRequest) {
       .sort((a, b) => a.label.localeCompare(b.label));
     return NextResponse.json({ clients });
   } catch (error) {
-    console.error("Failed to load clients:", error);
-    return NextResponse.json({ error: "Failed to load clients", detail: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return dataErrorResponse(error);
   }
 }

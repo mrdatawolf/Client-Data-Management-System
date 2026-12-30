@@ -7,7 +7,8 @@
     "buildResources": "build"
   },
   "files": [
-    "**/*"
+    "**/*",
+    "!**/.env*"
   ],
   "extraResources": [
     {
@@ -26,7 +27,10 @@
         "!**/nul",
         "!**/con",
         "!**/prn",
-        "!**/aux"
+        "!**/aux",
+        "!**/.env*",
+        "!data/**",
+        "!Examples/**"
       ]
     },
     {
@@ -37,16 +41,25 @@
         "!**/nul",
         "!**/con",
         "!**/prn",
-        "!**/aux"
+        "!**/aux",
+        "!**/.env*"
       ]
     },
     {
       "from": ".next/static",
-      "to": "server/.next/static"
+      "to": "server/.next/static",
+      "filter": [
+        "**/*",
+        "!**/.env*"
+      ]
     },
     {
       "from": "public",
-      "to": "server/public"
+      "to": "server/public",
+      "filter": [
+        "**/*",
+        "!**/.env*"
+      ]
     }
   ],
   "win": {

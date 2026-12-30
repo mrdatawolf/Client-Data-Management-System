@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dataErrorResponse } from "@/lib/data/api-client";
+import { dataWrite, hasClientRow, invalidWrite, isClient, isRowId, validFields } from "@/lib/data/data-write";
 import {
   archiveMigratedRow,
   createMigratedRow,
@@ -6,110 +8,68 @@ import {
   updateMigratedRow,
 } from "@/lib/data/silver-datasets";
 
-// Columns A-J in the misc rows dataset
-const MISC_COLUMNS = [
-  "Notes",
-  "Notes 1",
-  "Notes 2",
-  "Notes 3",
-  "Notes 4",
-  "Notes 5",
-  "Notes 6",
-  "Notes 7",
-  "Notes 8",
-  "Notes 9",
-];
+type Context = { params: Promise<{ client: string }> };
 
-/**
- * GET /api/data/misc/[client]
- * Returns the client's misc notes rows (columns A-J) from BTClientDataAPI.
- */
-export async function GET(
-  request: NextRequest,
-  context: { params: Promise<{ client: string }> }
-) {
+export async function GET(_request: NextRequest, context: Context) {
   try {
     const { client } = await context.params;
-
-    if (!client) {
-      return NextResponse.json(
-        { error: "Client parameter required" },
-        { status: 400 }
-      );
-    }
-
+    if (!isClient(client)) return invalidWrite("Invalid client");
     const data = await readApiDataset("miscRows", client);
-    return NextResponse.json({ data, count: data.length });
+    return NextResponse.json({ data, count: data.length }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("Error reading misc data:", error);
-    return NextResponse.json(
-      { error: "Failed to load misc data", detail: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
-    );
+    return dataErrorResponse(error);
   }
 }
 
 /**
- * POST /api/data/misc/[client]
- * Update, add, or delete rows in the client's misc notes dataset.
- *
- * Body:
- * {
- *   action: 'updateCell' | 'addRow' | 'deleteRow',
- *   apiId?: number (required for updateCell/deleteRow),
- *   columnKey?: string (for updateCell),
- *   newValue?: any (for updateCell),
- *   rowData?: Record<string, any> (for addRow)
- * }
+ * @swagger
+ * /api/data/misc/{client}:
+ *   post:
+ *     tags: [Data]
+ *     summary: Add, update or archive a client's notes
+ *     parameters:
+ *       - { in: path, name: client, required: true, schema: { type: string } }
+ *       - { in: header, name: X-BT-CSRF, required: true, schema: { type: string, enum: ['1'] } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [action]
+ *             properties:
+ *               action: { type: string, enum: [addRow, updateCell, deleteRow] }
+ *               apiId: { type: integer }
+ *               columnKey: { type: string }
+ *               newValue: {}
+ *               rowData: { type: object }
+ *     responses:
+ *       200: { description: Saved }
+ *       400: { description: Invalid input }
+ *       401: { description: Not authenticated }
+ *       403: { description: Invalid browser request }
+ *       404: { description: No matching record }
  */
-export async function POST(
-  request: NextRequest,
-  context: { params: Promise<{ client: string }> }
-) {
-  try {
+export async function POST(request: NextRequest, context: Context) {
+  return dataWrite(request, async ({ action, columnKey, newValue, rowData, apiId }) => {
     const { client } = await context.params;
-
-    if (!client) {
-      return NextResponse.json(
-        { error: "Client parameter required" },
-        { status: 400 }
-      );
-    }
-
-    const body = await request.json();
-    const { action, columnKey, newValue, rowData, apiId } = body;
-
-    if (!["updateCell", "addRow", "deleteRow"].includes(action)) {
-      return NextResponse.json(
-        { error: `Invalid action: ${action}` },
-        { status: 400 }
-      );
-    }
-
+    if (!isClient(client)) return invalidWrite("Invalid client");
     if (action === "addRow") {
-      const row = await createMigratedRow("miscRows", { Client: client, ...rowData });
+      if (!validFields("miscRows", rowData)) return invalidWrite("Invalid note fields");
+      const row = await createMigratedRow("miscRows", { ...rowData, Client: client });
       return NextResponse.json({ success: true, row });
     }
 
-    if (!Number.isInteger(apiId) || apiId <= 0) {
-      return NextResponse.json({ error: `A stable apiId is required for ${action}` }, { status: 400 });
+    if (!isRowId(apiId)) return invalidWrite("A stable apiId is required");
+    if (action === "deleteRow") {
+      if (!await hasClientRow("miscRows", client, apiId)) return invalidWrite("Record not found", 404);
+      await archiveMigratedRow("miscRows", apiId);
+      return NextResponse.json({ success: true });
     }
-
-    if (action === "updateCell") {
-      if (!MISC_COLUMNS.includes(columnKey)) {
-        return NextResponse.json({ error: `Invalid column: ${columnKey}` }, { status: 400 });
-      }
-      const row = await updateMigratedRow("miscRows", apiId, { [columnKey]: newValue ?? "" });
-      return NextResponse.json({ success: true, row });
-    }
-
-    await archiveMigratedRow("miscRows", apiId);
-    return NextResponse.json({ success: true });
-  } catch (error: any) {
-    console.error("Error updating misc data:", error);
-    return NextResponse.json(
-      { error: error.message || "Failed to update misc data" },
-      { status: 500 }
-    );
-  }
+    if (action !== "updateCell" || typeof columnKey !== "string" ||
+      !validFields("miscRows", { [columnKey]: newValue })) return invalidWrite("Invalid note update");
+    if (!await hasClientRow("miscRows", client, apiId)) return invalidWrite("Record not found", 404);
+    const row = await updateMigratedRow("miscRows", apiId, { [columnKey]: newValue ?? "" });
+    return NextResponse.json({ success: true, row });
+  });
 }

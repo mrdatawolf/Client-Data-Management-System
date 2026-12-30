@@ -2,7 +2,7 @@
  * Global authentication proxy on the Next.js Node.js runtime.
  * Accepts verified orchestrator bt_session or configured fallback-admin session.
  * Public paths bypass authentication; pages redirect to /login and APIs get 401.
- * DISABLE_AUTH=true bypasses all checks.
+ * DISABLE_AUTH=true is restricted to local development.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -23,7 +23,7 @@ function isPublicPath(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
-  if (process.env.DISABLE_AUTH === "true") {
+  if (process.env.NODE_ENV !== "production" && process.env.DISABLE_AUTH === "true") {
     return NextResponse.next();
   }
 
@@ -34,7 +34,9 @@ export async function proxy(request: NextRequest) {
   }
 
   if (await authenticateRequestCookies(request.cookies)) {
-    return NextResponse.next();
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
 
   if (pathname.startsWith("/api/")) {
