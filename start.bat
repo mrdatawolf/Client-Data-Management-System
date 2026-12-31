@@ -48,6 +48,15 @@ if not exist "node_modules" (
     echo.
 )
 
+rem Node reads NODE_EXTRA_CA_CERTS only at startup, before .env is loaded.
+if not defined NODE_EXTRA_CA_CERTS (
+    for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"NODE_EXTRA_CA_CERTS=" .env`) do set "NODE_EXTRA_CA_CERTS=%%~b"
+)
+if defined NODE_EXTRA_CA_CERTS if not exist "%NODE_EXTRA_CA_CERTS%" (
+    echo ERROR: NODE_EXTRA_CA_CERTS file not found: %NODE_EXTRA_CA_CERTS%
+    goto :fail
+)
+
 echo Building...
 call npm run build
 if errorlevel 1 (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { LoadErrorNotice } from "@/components/LoadErrorNotice";
 
 interface FullPageModalProps {
   isOpen: boolean;
@@ -61,6 +62,7 @@ export function FullPageModal({ isOpen, onClose, title, children }: FullPageModa
 
         {/* Modal Content */}
         <div className="flex-1 overflow-auto p-6 bg-white dark:bg-gray-800">
+          <LoadErrorNotice />
           {children}
         </div>
 

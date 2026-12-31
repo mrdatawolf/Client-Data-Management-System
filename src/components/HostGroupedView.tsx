@@ -64,9 +64,11 @@ interface HostGroupedViewProps {
   coreInfra: CoreInfrastructure[];
   onSearch?: (term: string) => void;
   onAdd?: () => void;
+  onAddContainer?: () => void;
+  onEditContainer?: (container: Container) => void;
 }
 
-export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: HostGroupedViewProps) {
+export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd, onAddContainer, onEditContainer }: HostGroupedViewProps) {
   const [expandedHosts, setExpandedHosts] = useState<Set<string>>(new Set());
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedHost, setSelectedHost] = useState<CoreInfrastructure | null>(null);
@@ -198,7 +200,15 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
             onClick={onAdd}
             className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white border-none rounded-md text-sm font-medium cursor-pointer transition-colors"
           >
-            + Add New
+            + Add VM
+          </button>
+        )}
+        {onAddContainer && (
+          <button
+            onClick={onAddContainer}
+            className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white border-none rounded-md text-sm font-medium cursor-pointer transition-colors"
+          >
+            + Add Container
           </button>
         )}
         <div className="text-[0.8125rem] text-gray-500 dark:text-gray-400">
@@ -446,6 +456,15 @@ export function HostGroupedView({ vms, containers, daemons, coreInfra, onAdd }: 
                               title="Copy address"
                             >
                               IP
+                            </button>
+                          )}
+                          {onEditContainer && (
+                            <button
+                              onClick={() => onEditContainer(container)}
+                              aria-label={`Edit ${container.Name}`}
+                              className="px-1.5 py-1 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-pointer text-[0.625rem] hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                            >
+                              Edit
                             </button>
                           )}
                         </div>

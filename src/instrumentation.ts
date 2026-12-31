@@ -12,6 +12,9 @@ export async function register() {
     return;
   }
 
+  const { enforceStartupSafety } = await import("@/lib/auth/request-guard");
+  enforceStartupSafety();
+
   const { logAuthConfiguration } = await import("@/lib/auth/orchestrator");
   logAuthConfiguration();
 

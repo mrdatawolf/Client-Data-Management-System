@@ -59,7 +59,7 @@ migrating to a proper database-backed system.
   [[auth-architecture]] decisions carried over from before this workflow
   existed).
 - BTClientDataAPI is a separate, independently deployed service
-  (`http://192.168.203.238:7310` in this environment) — this app must degrade
+  (on the same server, reached over HTTPS) — this app must degrade
   or surface a clear error if it is unreachable, not silently fall back to
   stale Excel data once the Excel path is retired.
 - Client data includes credentials (server logins, admin passwords, VPN

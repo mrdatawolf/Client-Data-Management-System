@@ -1,7 +1,7 @@
 # TASK-016: Sign in to the data API
 
 Owner role: Implementer
-Assigned agent:
+Assigned agent: Claude Code
 Proposed by: Patrick (request in chat)
 Proposed date: 2026-12-30
 Approved by: Patrick
@@ -124,7 +124,42 @@ list, and for the BTClientDataAPI TASK-003 cutover.
 
 ## Implementation handoff
 
-Not started.
+Implemented 2026-12-30 by Claude Code. **Not usable with the current live API, which is
+plain HTTP. Switch both applications together.**
+
+### Changes
+
+- `src/lib/data/api-client.ts`: token, HTTPS and certificate rules, no redirects, clearer
+  errors, and a signed-in health check.
+- `src/lib/auth/request-guard.ts`: the browser write check, used by `src/proxy.ts`, and
+  the production check, used by `src/instrumentation.ts`.
+- `LoadErrorNotice`: shown on the dashboard and inside each window.
+- Launchers and packaged builds apply `NODE_EXTRA_CA_CERTS` from `.env`. Packaged builds
+  leave the token blank.
+- `docs/DEVELOPMENT.md` has setup steps and the exact `CDMS_WRITE_GRANTS` value.
+
+### Validation
+
+- Lint and type checks are clean. All 97 tests pass on Node 24.16.
+- A production build started with `start.sh`, using a real fallback-admin login and the
+  BTClientDataAPI code at e21a790 over HTTPS with a test certificate, on a synthetic
+  database.
+- Every write in the table worked, and an unlisted one was refused with a message.
+- Also checked: a wrong token, an untrusted certificate, an `http://` address,
+  `DISABLE_AUTH=true`, writes from another origin, and a packaged build.
+- The token was not found in browser requests, page source, browser files, logs,
+  `/api/health` or the packaged build.
+
+### Not checked
+
+- `start.bat` was not run, because no Windows computer was available.
+- A real technician account and the production web address. Both need staging.
+
+### Notes
+
+- If a reverse proxy serves CDMS over plain HTTP, it must pass the original `Host` or
+  `X-Forwarded-Host`. Otherwise changes are rejected.
+- The production check changes `DISABLE_AUTH`, which CONTRACT-001 had left unchanged.
 
 ## Review
 

@@ -40,6 +40,40 @@ function getBaseUrl(): string {
   return value.replace(/\/$/, "");
 }
 
+/**
+ * Credential header for the data API (BTClientDataAPI CONTRACT-006). Throws
+ * rather than calling without a token or over an unverified connection.
+ * Messages must never include the token.
+ */
+function getAuthorization(baseUrl: string): string {
+  const token = process.env.DATA_API_TOKEN?.trim();
+  if (!token) throw new DataApiError("DATA_API_TOKEN is not configured");
+  if (!/^[0-9a-f]{64}$/.test(token)) {
+    throw new DataApiError("DATA_API_TOKEN is invalid; expected 64 lowercase hexadecimal characters");
+  }
+  if (!URL.canParse(baseUrl) || new URL(baseUrl).protocol !== "https:") {
+    throw new DataApiError("DATA_API_BASE_URL must be an https:// address");
+  }
+  if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+    throw new DataApiError("NODE_TLS_REJECT_UNAUTHORIZED=0 is not allowed; use NODE_EXTRA_CA_CERTS instead");
+  }
+  return `Bearer ${token}`;
+}
+
+function describeFailure(status: number, detail: string): string {
+  if (status === 401) return "The data API rejected the CDMS sign-in (HTTP 401). Check DATA_API_TOKEN";
+  if (status === 403) return "The data API does not allow CDMS to do this (HTTP 403)";
+  return `Data API request failed with HTTP ${status}${detail ? `: ${detail}` : ""}`;
+}
+
+/** fetch reports only "fetch failed"; the useful part is the code of its cause. */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause as { code?: string; message?: string } | undefined;
+  const reason = cause?.code || cause?.message;
+  return reason ? `${error.message} (${reason})` : error.message;
+}
+
 function getPositiveInteger(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value || "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -47,18 +81,23 @@ function getPositiveInteger(value: string | undefined, fallback: number): number
 
 async function requestJson<T>(
   path: string,
-  options: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown } = {},
+  options: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; anonymous?: boolean } = {},
 ): Promise<T> {
+  const baseUrl = getBaseUrl();
+  const authorization = options.anonymous ? undefined : getAuthorization(baseUrl);
   const timeoutMs = getPositiveInteger(process.env.DATA_API_TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${getBaseUrl()}${path}`, {
+    const response = await fetch(`${baseUrl}${path}`, {
       method: options.method || "GET",
       cache: "no-store",
+      // A redirect could carry the credential to another address
+      redirect: "error",
       headers: {
         Accept: "application/json",
+        ...(authorization ? { Authorization: authorization } : {}),
         ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -74,7 +113,7 @@ async function requestJson<T>(
         // Keep the status-only error when the upstream body is not JSON.
       }
       throw new DataApiError(
-        `Data API request failed with HTTP ${response.status}${detail ? `: ${detail}` : ""}`,
+        describeFailure(response.status, detail),
         response.status,
       );
     }
@@ -86,7 +125,7 @@ async function requestJson<T>(
       throw new DataApiError(`Data API request timed out after ${timeoutMs}ms`);
     }
     throw new DataApiError(
-      `Data API request failed: ${error instanceof Error ? error.message : String(error)}`,
+      `Data API request failed: ${describeError(error)}`,
     );
   } finally {
     clearTimeout(timer);
@@ -129,9 +168,12 @@ export async function listSilverRows(
   return rows;
 }
 
+/** /health answers without a credential, so a signed-in read is needed as well. */
 export async function checkDataApiHealth(): Promise<boolean> {
-  const response = await requestJson<{ ok?: boolean }>("/health");
-  return response.ok === true;
+  const response = await requestJson<{ ok?: boolean }>("/health", { anonymous: true });
+  if (response.ok !== true) return false;
+  const page = await requestJson<SilverListResponse>("/api/data/companies?limit=1");
+  return Array.isArray(page.rows);
 }
 
 export async function createSilverRow(

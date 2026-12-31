@@ -65,7 +65,12 @@ Key scripts (see `package.json` for the full list):
 Relevant environment variables (see `.env`):
 
 - `DATA_API_BASE_URL` — the BTClientDataAPI instance this app reads/writes
-  client-infrastructure data through; see `docs/ARCHITECTURE.md`.
+  client-infrastructure data through; see `docs/ARCHITECTURE.md`. Must be
+  `https://`.
+- `DATA_API_TOKEN` — the CDMS credential for that API. See "Data API sign-in".
+- `NODE_EXTRA_CA_CERTS` — certificate authority file for the API certificate, if it
+  is not already trusted. `start.sh`, `start.bat` and packaged builds apply it from
+  `.env`. For `npm run dev`, set it in the shell.
 - `JWT_SECRET`, `JWT_EXPIRES_IN` — fallback-admin session signing and lifetime only.
 - `COOKIE_SECURE` — Secure attribute for the fallback `session` only.
 - `AUTH_DB_PATH` — local identities/preferences; `DISABLE_AUTH` — dev-only bypass.
@@ -126,8 +131,29 @@ integration or unit tests are introduced).
 - `JWT_SECRET` and the break-glass admin credentials live only in `.env`
   (never commit real values); `DISABLE_AUTH=true` must never be set outside
   local development.
-- BTClientDataAPI is reached over plain HTTP inside the corporate firewall;
-  treat that boundary as trusted-network-only, not internet-facing.
+- `DATA_API_TOKEN` gives access to every client. It stays in `.env` on the server and
+  is never logged or sent to the browser. Packaged builds leave it blank.
+- `src/proxy.ts` rejects any request that changes data unless it comes from CDMS's own
+  pages. Scripts that write through CDMS must send a matching `Origin` header.
+- A production server refuses to start with `DISABLE_AUTH=true`.
+
+## Data API sign-in
+
+BTClientDataAPI accepts only signed-in callers on its own server (its CONTRACT-006).
+
+1. Put the CDMS token in `.env` as `DATA_API_TOKEN`: 64 lowercase hexadecimal
+   characters. The API stores only its SHA-256 digest.
+2. Set `DATA_API_BASE_URL=https://127.0.0.1:7310`, and `NODE_EXTRA_CA_CERTS` if needed.
+3. Set the API's `CDMS_WRITE_GRANTS` to the value below. Any write not listed fails with
+   HTTP 403. Update both places when CDMS gains a new kind of write.
+4. Restart, then check that `/api/health` reports `silver-api` as ok. That check includes
+   a signed-in read.
+
+```text
+POST:acronis_backups,PATCH:acronis_backups,DELETE:acronis_backups,POST:admin_emails,PATCH:admin_emails,DELETE:admin_emails,POST:admin_voip_logins,PATCH:admin_voip_logins,DELETE:admin_voip_logins,POST:cameras_external,PATCH:cameras_external,DELETE:cameras_external,POST:cloudflare_admins,PATCH:cloudflare_admins,DELETE:cloudflare_admins,POST:core,PATCH:core,DELETE:core,POST:devices,PATCH:devices,DELETE:devices,POST:emails,PATCH:emails,DELETE:emails,POST:external_info,PATCH:external_info,DELETE:external_info,POST:licenses,PATCH:licenses,DELETE:licenses,POST:managed_info,PATCH:managed_info,DELETE:managed_info,POST:misc_rows,PATCH:misc_rows,DELETE:misc_rows,POST:services,PATCH:services,DELETE:services,POST:users,PATCH:users,DELETE:users,POST:websites,PATCH:websites,DELETE:websites,POST:workstations,PATCH:workstations,DELETE:workstations,POST:companies,PATCH:companies,POST:containers,PATCH:containers,POST:vms
+```
+
+For development, run BTClientDataAPI locally with its demo data.
 
 ## Session identity
 

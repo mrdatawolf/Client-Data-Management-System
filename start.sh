@@ -48,6 +48,18 @@ if [ ! -d "node_modules" ]; then
     echo
 fi
 
+# Node reads NODE_EXTRA_CA_CERTS only at startup, before .env is loaded.
+if [ -z "${NODE_EXTRA_CA_CERTS:-}" ]; then
+    CA_FILE="$(grep -E '^NODE_EXTRA_CA_CERTS=' .env | tail -n 1 | cut -d= -f2- | tr -d '\r"'"'")"
+    if [ -n "$CA_FILE" ]; then
+        if [ ! -r "$CA_FILE" ]; then
+            echo "ERROR: NODE_EXTRA_CA_CERTS file not found or not readable: $CA_FILE"
+            fail
+        fi
+        export NODE_EXTRA_CA_CERTS="$CA_FILE"
+    fi
+fi
+
 echo "Building..."
 if ! npm run build; then
     echo "ERROR: Build failed. See output above."

@@ -1,7 +1,7 @@
 # TASK-015: Add and edit containers
 
 Owner role: Implementer
-Assigned agent:
+Assigned agent: Claude Code
 Proposed by: Patrick (request in chat)
 Proposed date: 2026-12-30
 Approved by: Patrick
@@ -87,7 +87,27 @@ it, which still needs its own task.
 
 ## Implementation handoff
 
-Not started.
+Implemented 2026-12-30 by Claude Code. **Release together with TASK-013 and TASK-016.**
+
+### Changes
+
+- `src/lib/container-form.ts`: value checks, and which fields to send.
+- `HostGroupedView`: Edit on container cards, "+ Add Container" and "+ Add VM".
+- `AddRecordModal`: optional help text under a field. Other forms are unchanged.
+
+### Validation
+
+- Lint and type checks are clean. All 97 tests pass on Node 24.16.
+- A production build started with `start.sh`, using a real fallback-admin login and the
+  BTClientDataAPI code at e21a790 over HTTPS with a test certificate, on a synthetic
+  database.
+- Checked add, edit, moving to a host, clearing the host, rejected ports, required name,
+  blank port, adding a VM, and light and dark themes.
+
+### Notes
+
+- A container moved to a collapsed host group is not visible until the group is opened.
+- After release, the owner enters the host of each of the 6 active containers.
 
 ## Review
 

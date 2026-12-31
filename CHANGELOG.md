@@ -4,8 +4,14 @@ All notable changes to the Client Data Management System will be documented in t
 
 ## [Unreleased]
 
-Requires BTClientDataAPI with `external_info.internal_ip`, `containers.host` and
-`licenses.quantity`.
+Requires the BTClientDataAPI release with sign-in, `external_info.internal_ip`,
+`containers.host` and `licenses.quantity`. Switch both applications together.
+
+### Security
+
+- **Data API sign-in** (TASK-016): CDMS signs in with `DATA_API_TOKEN` over verified
+  HTTPS. Changes sent from other websites are rejected, and production refuses to start
+  with `DISABLE_AUTH=true`.
 
 ### Changed
 
@@ -24,11 +30,15 @@ Requires BTClientDataAPI with `external_info.internal_ip`, `containers.host` and
 
 ### Fixed
 
+- Data that fails to load now shows an error naming what failed, instead of an empty
+  list (TASK-016).
 - Host Resources report now finds hosts entered by IP address or in different
   capitalization (TASK-013).
 
 ### Added
 
+- **Container form** (TASK-015): add and edit containers, including their host, from the
+  VMs view. "+ Add New" there is now "+ Add VM".
 - **More** dashboard menu (TASK-011): header tabs that do not fit the window move
   into a dropdown, least-used first. Tabs were reordered to match.
 - **Cam** dashboard button (TASK-010): shows the selected client's cameras from

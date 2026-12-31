@@ -6,14 +6,17 @@ import { FullPageModal } from "@/components/FullPageModal";
 import { DataTable, SortConfig } from "@/components/DataTable";
 import { HostGroupedView } from "@/components/HostGroupedView";
 import { LicensesView } from "@/components/LicensesView";
+import { LoadErrorNotice, LoadFailuresContext, type LoadFailure } from "@/components/LoadErrorNotice";
 import { OverflowTabs } from "@/components/OverflowTabs";
 import { TitleEater, V1Celebration } from "@/components/EasterEggs";
 import { AddRecordModal } from "@/components/AddRecordModal";
 import { useTheme } from "@/hooks/useTheme";
 import { PREFERENCE_KEYS, Theme } from "@/types/preferences";
 import type { License } from "@/types/data";
+import { containerChanges } from "@/lib/container-form";
 import { groupByHost, recordedNumber } from "@/lib/hosts";
 import { prepareLicense } from "@/lib/license-quantity";
+import { loadJson } from "@/lib/load-json";
 import { groupByMfa } from "@/lib/recorded-facts";
 import { buildGuacamoleImport, guacamoleImportFileName } from "@/lib/guacamole-export";
 
@@ -74,6 +77,8 @@ export default function DashboardPage() {
   const [phoneList, setPhoneList] = useState<{ available: boolean; users: any[]; callQueues: any[] }>(EMPTY_PHONE_LIST);
   const [whoisAvailable, setWhoisAvailable] = useState(false);
 
+  const [loadFailures, setLoadFailures] = useState<LoadFailure[]>([]);
+
   // Modal state
   const [openModal, setOpenModal] = useState<string | null>(null);
   const [miscData, setMiscData] = useState<any[]>([]);
@@ -81,6 +86,8 @@ export default function DashboardPage() {
 
   // Add record modal state
   const [addModalType, setAddModalType] = useState<string | null>(null);
+  // TASK-015: null when closed, {} when adding, the container when editing
+  const [containerForm, setContainerForm] = useState<Record<string, any> | null>(null);
   const [licensePrefill, setLicensePrefill] = useState({ vendor: '', product: '' });
   const [clientsMenuOpen, setClientsMenuOpen] = useState(false);
   const [companyModalMode, setCompanyModalMode] = useState<'add' | 'selectForUpdate' | 'update' | null>(null);
@@ -197,27 +204,36 @@ export default function DashboardPage() {
       })
       .then(result => setLicensesByClient(prev => ({ ...prev, [selectedClient]: result })));
 
+    // One failure is reported by name and leaves the other data in place
+    const failures: LoadFailure[] = [];
+    const load = (label: string, url: string): Promise<any> =>
+      loadJson(url).catch(err => {
+        console.error(`Failed to load ${label}:`, err);
+        failures.push({ label, reason: err instanceof Error ? err.message : String(err) });
+        return {};
+      });
+
     // Fetch all data in parallel (no-store prevents caching)
     Promise.all([
-      fetch(`/api/data/external-info?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/core?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/workstations-users?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/managed-info?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/admin-credentials?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/guacamole?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/devices?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/containers?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/vms?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/daemons?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/services?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/domains?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/cameras?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/emails?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/users?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/workstations?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/misc/${selectedClient}?${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/phone-numbers?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
-      fetch(`/api/data/websites?client=${selectedClient}${cacheBuster}`, { cache: 'no-store' }).then(res => res.json()),
+      load('Firewalls/Routers', `/api/data/external-info?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Core', `/api/data/core?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Workstations + Users', `/api/data/workstations-users?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Points of Contact', `/api/data/managed-info?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Admin Credentials', `/api/data/admin-credentials?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Guacamole', `/api/data/guacamole?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Devices', `/api/data/devices?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Containers', `/api/data/containers?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('VMs', `/api/data/vms?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Daemons', `/api/data/daemons?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Services', `/api/data/services?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Domains', `/api/data/domains?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Cameras', `/api/data/cameras?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Email', `/api/data/emails?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Users', `/api/data/users?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Workstations', `/api/data/workstations?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Misc', `/api/data/misc/${encodeURIComponent(selectedClient)}?${cacheBuster}`),
+      load('Phone Numbers', `/api/data/phone-numbers?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
+      load('Websites', `/api/data/websites?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
       // Phone list lives on a file share; a failure here must not blank the other data.
       fetch(`/api/data/phone-list?client=${encodeURIComponent(selectedClient)}${cacheBuster}`, { cache: 'no-store' })
         .then(res => res.json())
@@ -251,10 +267,12 @@ export default function DashboardPage() {
         setPhoneList(phoneListData?.available
           ? { available: true, users: phoneListData.users || [], callQueues: phoneListData.callQueues || [] }
           : EMPTY_PHONE_LIST);
+        setLoadFailures(failures);
         setLoadingData(false);
       })
       .catch(err => {
         console.error("Failed to load data:", err);
+        setLoadFailures([{ label: 'Client data', reason: err instanceof Error ? err.message : String(err) }]);
         setExternalInfo([]);
         setCoreInfra([]);
         setWorkstationsUsers([]);
@@ -438,10 +456,26 @@ export default function DashboardPage() {
     }
   }, [fetchClientData]);
 
+  // Save several fields of one existing record
+  const handleUpdateRecord = useCallback(async (
+    fileKey: string,
+    apiId: number,
+    updates: Record<string, any>
+  ): Promise<boolean> => {
+    const response = await fetch('/api/data/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'updateRow', fileKey, apiId, updates }),
+    });
+    const result = await response.json();
+    if (!result.success) throw new Error(result.error || 'Failed to save record');
+    fetchClientData();
+    return true;
+  }, [fetchClientData]);
+
   const refreshClients = useCallback(async () => {
     try {
-      const clientsRes = await fetch('/api/data/clients');
-      const clientsData = await clientsRes.json();
+      const clientsData = await loadJson('/api/data/clients');
       setClients(clientsData.clients || []);
     } catch (error) {
       console.error('Failed to reload clients:', error);
@@ -716,8 +750,10 @@ export default function DashboardPage() {
         }
 
         // Load clients
-        const clientsRes = await fetch("/api/data/clients");
-        const clientsData = await clientsRes.json();
+        const clientsData = await loadJson("/api/data/clients").catch(err => {
+          setLoadFailures([{ label: 'Clients', reason: err instanceof Error ? err.message : String(err) }]);
+          return {};
+        });
         const clientList = clientsData.clients || [];
         setClients(clientList);
         setLoading(false);
@@ -853,6 +889,7 @@ export default function DashboardPage() {
   }
 
   return (
+    <LoadFailuresContext.Provider value={loadFailures}>
     <div className="h-screen flex flex-col bg-gray-100 dark:bg-gray-900">
       <V1Celebration />
       {/* Compact Header */}
@@ -1123,6 +1160,7 @@ export default function DashboardPage() {
 
       {/* Main Content - Full Width, No Scroll */}
       <main className="flex-1 overflow-hidden p-3 flex flex-col">
+        <LoadErrorNotice />
         {selectedClient ? (
           <div className="flex-1 flex flex-col gap-3 overflow-hidden">
 
@@ -1773,6 +1811,8 @@ export default function DashboardPage() {
           daemons={daemons}
           coreInfra={coreInfra}
           onAdd={() => setAddModalType('vms')}
+          onAddContainer={() => setContainerForm({})}
+          onEditContainer={setContainerForm}
         />
       </FullPageModal>
 
@@ -2958,6 +2998,31 @@ export default function DashboardPage() {
       />
 
       <AddRecordModal
+        // Remounted per container, so it opens with the saved values already in place
+        key={containerForm ? `container-${containerForm._apiId ?? 'new'}` : 'container-closed'}
+        isOpen={containerForm !== null}
+        onClose={() => setContainerForm(null)}
+        title={containerForm?._apiId ? 'Edit Container' : 'Add Container'}
+        fields={[
+          { key: 'Client', label: 'Client', autoFill: true, defaultValue: selectedClient },
+          { key: 'Name', label: 'Name', required: true, defaultValue: containerForm?.Name },
+          { key: 'Host', label: 'Host', hint: 'Name or IP address of the host in Core', defaultValue: containerForm?.Host },
+          { key: 'IP', label: 'IP Address', type: 'ip', defaultValue: containerForm?.IP },
+          // Text, because AddRecordModal turns a cleared number field into 0
+          { key: 'Port', label: 'Port', defaultValue: containerForm?.Port },
+          { key: 'Daemon', label: 'Daemon', hint: 'Container platform, such as Docker Desktop', defaultValue: containerForm?.Daemon },
+          { key: 'Grouping', label: 'Grouping', defaultValue: containerForm?.Grouping },
+          { key: 'Startup Notes', label: 'Startup Notes', type: 'textarea', defaultValue: containerForm?.['Startup Notes'] },
+        ]}
+        onSave={async (data) => {
+          const saved = containerForm?._apiId ? containerForm : undefined;
+          const changes = containerChanges(data, saved);
+          if (!saved) return handleAddRecord('containers', { Client: selectedClient, ...changes });
+          return Object.keys(changes).length === 0 || handleUpdateRecord('containers', saved._apiId, changes);
+        }}
+      />
+
+      <AddRecordModal
         isOpen={addModalType === 'devices'}
         onClose={() => setAddModalType(null)}
         title="Add Device"
@@ -3018,5 +3083,6 @@ export default function DashboardPage() {
         onSave={(data) => handleMiscAddRow(data)}
       />
     </div>
+    </LoadFailuresContext.Provider>
   );
 }

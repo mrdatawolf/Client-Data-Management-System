@@ -139,7 +139,8 @@ npm run build:all        # Build web and desktop versions
 
 Key environment variables (see `.env.example`):
 
-- `DATA_API_BASE_URL` - URL of the BTClientDataAPI instance this app reads/writes through
+- `DATA_API_BASE_URL` - URL of the BTClientDataAPI instance this app reads/writes through (`https://`, same server)
+- `DATA_API_TOKEN` - Credential for BTClientDataAPI; see "Data API sign-in" in `docs/DEVELOPMENT.md`
 - `JWT_SECRET` - Secret for JWT authentication
 
 ## Sample Data

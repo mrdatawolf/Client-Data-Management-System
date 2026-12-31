@@ -8,6 +8,7 @@ interface FieldConfig {
   type?: 'text' | 'password' | 'number' | 'ip' | 'email' | 'url' | 'textarea' | 'checkbox' | 'select';
   options?: string[];
   required?: boolean;
+  hint?: string; // Short help shown under the field
   defaultValue?: any;
   autoFill?: boolean; // Auto-filled and not editable (e.g., Client)
   visibleWhen?: { key: string; value: string }; // Only show this field when another field matches a value
@@ -199,6 +200,7 @@ export function AddRecordModal({ isOpen, onClose, title, fields, onSave, actionB
                   placeholder={field.label}
                 />
               )}
+              {field.hint && <p className="m-0 text-xs text-gray-500 dark:text-gray-400">{field.hint}</p>}
             </div>
             );
           })}
