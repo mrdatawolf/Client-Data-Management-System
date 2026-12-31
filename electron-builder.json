@@ -7,7 +7,14 @@
     "buildResources": "build"
   },
   "files": [
-    "**/*"
+    "**/*",
+    "!**/.env*",
+    "!**/*.{db,sqlite,sqlite3}{,-journal,-shm,-wal}",
+    "!**/*.{key,pem,pfx,p12}",
+    "!**/*.xlsx",
+    "!data/**",
+    "!databases/**",
+    "!Examples/**"
   ],
   "extraResources": [
     {
@@ -26,7 +33,14 @@
         "!**/nul",
         "!**/con",
         "!**/prn",
-        "!**/aux"
+        "!**/aux",
+        "!**/.env*",
+        "!**/*.{db,sqlite,sqlite3}{,-journal,-shm,-wal}",
+        "!**/*.{key,pem,pfx,p12}",
+        "!**/*.xlsx",
+        "!data/**",
+        "!databases/**",
+        "!Examples/**"
       ]
     },
     {
@@ -37,16 +51,40 @@
         "!**/nul",
         "!**/con",
         "!**/prn",
-        "!**/aux"
+        "!**/aux",
+        "!**/.env*",
+        "!**/*.{db,sqlite,sqlite3}{,-journal,-shm,-wal}",
+        "!**/*.{key,pem,pfx,p12}",
+        "!**/*.xlsx"
       ]
     },
     {
       "from": ".next/static",
-      "to": "server/.next/static"
+      "to": "server/.next/static",
+      "filter": [
+        "**/*",
+        "!**/.env*",
+        "!**/*.{db,sqlite,sqlite3}{,-journal,-shm,-wal}",
+        "!**/*.{key,pem,pfx,p12}",
+        "!**/*.xlsx",
+        "!data/**",
+        "!databases/**",
+        "!Examples/**"
+      ]
     },
     {
       "from": "public",
-      "to": "server/public"
+      "to": "server/public",
+      "filter": [
+        "**/*",
+        "!**/.env*",
+        "!**/*.{db,sqlite,sqlite3}{,-journal,-shm,-wal}",
+        "!**/*.{key,pem,pfx,p12}",
+        "!**/*.xlsx",
+        "!data/**",
+        "!databases/**",
+        "!Examples/**"
+      ]
     }
   ],
   "win": {

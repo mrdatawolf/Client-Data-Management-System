@@ -33,6 +33,7 @@ interface DataTableProps {
   enableSearch?: boolean;
   enableFilters?: boolean;
   enableExport?: boolean;
+  copyReadOnly?: boolean;
   // Sort persistence props
   tableId?: string;
   defaultSort?: SortConfig;
@@ -58,6 +59,7 @@ export function DataTable({
   enableSearch = true,
   enableFilters = true,
   enableExport = true,
+  copyReadOnly = false,
   tableId,
   defaultSort,
   onSortChange,
@@ -405,7 +407,7 @@ export function DataTable({
                         const isCellEditable = isEditable && (typeof col.editable === 'function' ? col.editable(row) : col.editable !== false);
                         const isCopiedThis = copiedCell === `${rowIndex}-${col.key}`;
                         const hasValue = value !== null && value !== undefined && value !== '';
-                        const showCopy = isCellEditable && !isCheckbox && hasValue;
+                        const showCopy = (isCellEditable || copyReadOnly) && !isCheckbox && hasValue;
 
                         return (
                           <td

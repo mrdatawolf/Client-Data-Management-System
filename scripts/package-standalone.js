@@ -9,6 +9,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { stripBuildEnv, isLocalFile, writeTemplate } = require('./strip-build-env');
+stripBuildEnv();
 
 // Get version from package.json
 function getVersion() {
@@ -137,66 +139,7 @@ if (!fs.existsSync(distDataDir)) {
   fs.mkdirSync(distDataDir, { recursive: true });
 }
 
-// Copy Examples folder if it exists (for testing)
-const examplesDir = path.join(__dirname, '..', 'Examples');
-const distExamplesDir = path.join(distDir, 'Examples');
-if (fs.existsSync(examplesDir)) {
-  console.log('Copying Examples folder...');
-  copyDir(examplesDir, distExamplesDir);
-}
-
-// Copy data folder (auth.db) if it exists
-const dataDir = path.join(__dirname, '..', 'data');
-if (fs.existsSync(dataDir)) {
-  console.log('Copying data folder (auth database)...');
-  copyDir(dataDir, distDataDir);
-}
-
-// Copy .env file from root if it exists, otherwise create a minimal one
-console.log('Copying .env file...');
-const rootEnvFile = path.join(__dirname, '..', '.env');
-const distEnvFile = path.join(distDir, '.env');
-
-if (fs.existsSync(rootEnvFile)) {
-  // Copy the root .env, but never hand out the data API credential with a build
-  const envContent = fs.readFileSync(rootEnvFile, 'utf8')
-    .replace(/^(\s*(?:export\s+)?DATA_API_TOKEN\s*=).*$/gm, '$1');
-  fs.writeFileSync(distEnvFile, envContent);
-  console.log('  Copied .env from project root (DATA_API_TOKEN left blank; set it on the server)');
-} else {
-  // Create minimal .env if root doesn't have one
-  console.log('  No root .env found, creating minimal .env...');
-  const envContent = `# ============================================
-# CLIENT DATA MANAGEMENT SERVER CONFIGURATION
-# ============================================
-# Copy this from your development .env file or configure manually
-# ============================================
-
-# Server Configuration
-PORT=6030
-HOSTNAME=0.0.0.0
-
-# Disable authentication (set to "true" to skip login)
-DISABLE_AUTH=false
-
-# Node Environment
-NODE_ENV=production
-
-# Authentication Database Path
-AUTH_DB_PATH=./data/auth.db
-
-# ============================================
-# DATA API - CONFIGURE THIS!
-# ============================================
-DATA_API_BASE_URL=https://127.0.0.1:7310
-# CDMS credential for the data API (64 lowercase hex characters)
-DATA_API_TOKEN=
-# Certificate authority file, if the API certificate is not already trusted
-# NODE_EXTRA_CA_CERTS=
-# ============================================
-`;
-  fs.writeFileSync(distEnvFile, envContent);
-}
+writeTemplate(distDir);
 
 // Create server wrapper that loads .env (no external dependencies)
 console.log('Creating server wrapper...');
@@ -255,6 +198,7 @@ fs.writeFileSync(path.join(distDir, 'start.js'), serverWrapper);
 // Create start script
 console.log('Creating start script...');
 const startScript = `@echo off
+cd /d "%~dp0"
 title Client Data Management Server v${version}
 echo.
 echo ========================================
@@ -278,89 +222,21 @@ fs.writeFileSync(path.join(distDir, 'start-server.bat'), startScript);
 
 // Create README
 console.log('Creating README...');
-const readmeContent = `# Client Data Management Server - Standalone Distribution
-Version: ${version}
+const readmeContent = `# Client Data Management Server v${version}
 
-## Prerequisites
-
-This standalone server requires **Node.js 18 or later** to be installed on your system.
-
-Download Node.js from: https://nodejs.org/
-
-## Contents
-
-This directory contains a standalone version of the Client Data Management application.
-
-### Files and Folders:
-- \`start-server.bat\` - Easy start script (recommended)
-- \`server.js\` - Main server file
-- \`.next/\` - Next.js build output
-- \`public/\` - Static assets
-- \`databases/\` - Database files (created automatically on first run)
-- \`node_modules/\` - Required dependencies
-
-## How to Run
-
-### Quick Start
-1. Double-click \`start-server.bat\`
-2. The server will start and show connection information
-3. Open your browser and navigate to http://localhost:6030
-
-### Command Line
-\`\`\`
-node server.js
-\`\`\`
-
-## Configuration
-
-Edit the \`.env\` file to configure:
-- PORT - Server port (default: 6030)
-- DISABLE_AUTH - Set to "true" to skip login (for single-user deployments)
-- DATA_API_BASE_URL - URL of the BTClientDataAPI service this app reads/writes through
-
-## Database
-
-The database will be created automatically in the \`databases/\` folder on first run.
-
-To reset the database:
-1. Stop the server (Ctrl+C)
-2. Delete the files in \`databases/\` folder
-3. Restart the server
-
-## Port Configuration
-
-To change the port, edit the \`.env\` file or set the PORT environment variable:
-
-Windows:
-\`\`\`
-set PORT=8080
-node server.js
-\`\`\`
-
-## Troubleshooting
-
-### Server won't start
-- Make sure Node.js is installed: \`node --version\`
-- Make sure no other application is using port 6030
-- Check that all files and folders are present
-
-### Can't connect
-- Make sure the server is running (check the console window)
-- Try accessing http://localhost:6030 directly
-- Check your firewall settings
-
-## System Requirements
-
-- **Node.js:** Version 18 or later
-- **Operating System:** Windows 10/11, macOS, or Linux
-- **RAM:** Minimum 2GB
-- **Disk Space:** 500MB minimum
-
-## Support
-
-For issues and support, please contact your system administrator.
+1. Use the same Node major version and platform as BUILD_INFO.json.
+2. On the deployment server, supply settings through the protected service
+   environment or copy .env.example to a restricted .env beside start.js.
+   Set DATA_API_TOKEN to a dedicated 64-character lowercase hex credential.
+   Configure the matching digest on BTClientDataAPI. Set NODE_EXTRA_CA_CERTS
+   to the absolute CA file path if using a private certificate authority.
+3. Check the orchestrator settings. If enabling emergency login, provide a
+   separate strong JWT_SECRET and both fallback administrator settings.
+4. Back up configuration and the local auth and preferences database before
+   upgrades. Use a protected AUTH_DB_PATH outside the installation folder.
+   The Windows installer replaces the server directory during upgrades.
+5. Run node start.js or use the supplied launcher.
 `;
-
 fs.writeFileSync(path.join(distDir, 'README.txt'), readmeContent);
 
 console.log('');
@@ -372,7 +248,7 @@ console.log(`  Output: dist-server/`);
 console.log('========================================');
 console.log('');
 console.log('IMPORTANT: This package requires Node.js to run.');
-console.log('Users need to install Node.js 18+ from https://nodejs.org/');
+console.log('Check BUILD_INFO.json for the required Node version and platform.');
 console.log('');
 console.log('To test: cd dist-server && start-server.bat');
 console.log('');
@@ -394,6 +270,8 @@ function copyDir(src, dest, excludeFolders = []) {
     const srcPath = path.join(src, entry.name);
     const destPath = path.join(dest, entry.name);
 
+    if (isLocalFile(entry.name, src === standaloneDir || src === publicDir)) continue;
+
     // Materialize symbolic links (junctions on Windows) as real copies.
     // Turbopack's standalone output aliases serverExternalPackages through
     // symlinks (e.g. .next/node_modules/better-sqlite3-<hash> -> better-sqlite3);
@@ -402,6 +280,13 @@ function copyDir(src, dest, excludeFolders = []) {
     if (entry.isSymbolicLink()) {
       try {
         const target = fs.realpathSync(srcPath);
+        if (isLocalFile(path.basename(target), false)) continue;
+        // Resolve dependency aliases only. Never follow links in public assets.
+        const root = path.resolve(__dirname, '..');
+        const from = path.relative(root, srcPath).split(path.sep);
+        if (!from.includes('node_modules')) continue;
+        const allowed = [path.join(root, 'node_modules'), path.join(standaloneDir, 'node_modules')];
+        if (!allowed.some(dir => target.startsWith(dir + path.sep))) continue;
         if (fs.statSync(target).isDirectory()) {
           console.log(`  Materializing symlinked folder: ${entry.name}`);
           copyDir(target, destPath, excludeFolders);

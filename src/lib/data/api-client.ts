@@ -32,12 +32,17 @@ export class DataApiError extends Error {
   }
 }
 
-function getBaseUrl(): string {
+/** Check the raw address before URL normalization can hide userinfo or a path. */
+export function getDataApiOrigin(): string {
   const value = process.env.DATA_API_BASE_URL?.trim();
-  if (!value) {
-    throw new DataApiError("DATA_API_BASE_URL is not configured");
+  if (!value) throw new DataApiError("DATA_API_BASE_URL is not configured");
+  if (!/^https:\/\/127\.0\.0\.1(?::[1-9]\d{0,4})?\/?$/.test(value) || !URL.canParse(value)) {
+    throw new DataApiError("DATA_API_BASE_URL must be an HTTPS origin on 127.0.0.1");
   }
-  return value.replace(/\/$/, "");
+  if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+    throw new DataApiError("TLS certificate verification is required. Check NODE_EXTRA_CA_CERTS");
+  }
+  return new URL(value).origin;
 }
 
 /**
@@ -45,17 +50,11 @@ function getBaseUrl(): string {
  * rather than calling without a token or over an unverified connection.
  * Messages must never include the token.
  */
-function getAuthorization(baseUrl: string): string {
+function getAuthorization(): string {
   const token = process.env.DATA_API_TOKEN?.trim();
   if (!token) throw new DataApiError("DATA_API_TOKEN is not configured");
   if (!/^[0-9a-f]{64}$/.test(token)) {
     throw new DataApiError("DATA_API_TOKEN is invalid; expected 64 lowercase hexadecimal characters");
-  }
-  if (!URL.canParse(baseUrl) || new URL(baseUrl).protocol !== "https:") {
-    throw new DataApiError("DATA_API_BASE_URL must be an https:// address");
-  }
-  if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
-    throw new DataApiError("NODE_TLS_REJECT_UNAUTHORIZED=0 is not allowed; use NODE_EXTRA_CA_CERTS instead");
   }
   return `Bearer ${token}`;
 }
@@ -83,8 +82,8 @@ async function requestJson<T>(
   path: string,
   options: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; anonymous?: boolean } = {},
 ): Promise<T> {
-  const baseUrl = getBaseUrl();
-  const authorization = options.anonymous ? undefined : getAuthorization(baseUrl);
+  const baseUrl = getDataApiOrigin();
+  const authorization = options.anonymous ? undefined : getAuthorization();
   const timeoutMs = getPositiveInteger(process.env.DATA_API_TIMEOUT_MS, DEFAULT_TIMEOUT_MS);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -130,6 +129,10 @@ async function requestJson<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function fetchPhoneList(client: string): Promise<unknown> {
+  return requestJson("/api/data/phone-list?" + new URLSearchParams({ client }));
 }
 
 export async function listSilverRows(

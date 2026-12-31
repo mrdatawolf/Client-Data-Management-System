@@ -9,11 +9,17 @@ Requires the BTClientDataAPI release with sign-in, `external_info.internal_ip`,
 
 ### Security
 
+- **Release packages** (TASK-017) exclude local settings, databases and workbooks.
+  Provision secrets on the server. The API client accepts only verified HTTPS on `127.0.0.1`.
+
 - **Data API sign-in** (TASK-016): CDMS signs in with `DATA_API_TOKEN` over verified
   HTTPS. Changes sent from other websites are rejected, and production refuses to start
   with `DISABLE_AUTH=true`.
 
 ### Changed
+
+- **Phones and Call Queues** (TASK-017) read the latest imported API snapshot.
+  Import phone exports before switching. CDMS no longer reads the share.
 
 - **Licenses** (TASK-014): Product is required, License is optional, and Quantity
   is new. Products without a license are listed under their product, and product

@@ -8,7 +8,7 @@
  * Consumed by src/instrumentation.ts (startup report) and /api/health.
  */
 
-import { checkDataApiHealth } from "@/lib/data/api-client";
+import { checkDataApiHealth, getDataApiOrigin } from "@/lib/data/api-client";
 import { DATASETS } from "@/lib/data/silver-datasets";
 
 export type DataSourceType = "sqlite" | "api";
@@ -81,17 +81,16 @@ async function checkSqliteSources(): Promise<DataSourceStatus[]> {
 }
 
 async function checkSilverApi(): Promise<DataSourceStatus> {
-  const location = process.env.DATA_API_BASE_URL || "not configured";
   const base: DataSourceStatus = {
     key: "silver-api",
     type: "api",
-    location,
+    location: "local data API",
     container: Object.values(DATASETS).map(({ table }) => table).join(", "),
     ok: false,
   };
 
   try {
-    return { ...base, ok: await checkDataApiHealth() };
+    return { ...base, location: getDataApiOrigin(), ok: await checkDataApiHealth() };
   } catch (error) {
     return {
       ...base,

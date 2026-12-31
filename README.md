@@ -139,7 +139,8 @@ npm run build:all        # Build web and desktop versions
 
 Key environment variables (see `.env.example`):
 
-- `DATA_API_BASE_URL` - URL of the BTClientDataAPI instance this app reads/writes through (`https://`, same server)
+- `DATA_API_BASE_URL` - HTTPS on the same server, normally `https://127.0.0.1:7310`.
+  Phones and Call Queues use the latest API import. See [phone refresh and deployment](docs/DEVELOPMENT.md#phone-refresh).
 - `DATA_API_TOKEN` - Credential for BTClientDataAPI; see "Data API sign-in" in `docs/DEVELOPMENT.md`
 - `JWT_SECRET` - Secret for JWT authentication
 
