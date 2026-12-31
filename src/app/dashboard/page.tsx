@@ -12,6 +12,7 @@ import { TitleEater, V1Celebration } from "@/components/EasterEggs";
 import { AddRecordModal } from "@/components/AddRecordModal";
 import { useTheme } from "@/hooks/useTheme";
 import { PREFERENCE_KEYS, Theme } from "@/types/preferences";
+import type { PhoneListResult } from "@/lib/data/phone-list";
 import type { License } from "@/types/data";
 import { containerChanges } from "@/lib/container-form";
 import { groupByHost, recordedNumber } from "@/lib/hosts";
@@ -39,6 +40,25 @@ const DEFAULT_SORTS: Record<string, SortConfig> = {
   phoneListModal: { key: 'Name', direction: 'asc' },
   callQueuesModal: { key: 'Assigned Call Queues', direction: 'asc' },
 };
+
+// A missing import is different from a failed API request.
+function usePhoneList(client: string) {
+  const [result, setResult] = useState<{ client: string; list: PhoneListResult | null }>();
+  useEffect(() => {
+    if (!client) return;
+    let active = true;
+    loadJson(`/api/data/phone-list?client=${encodeURIComponent(client)}`)
+      .then(list => { if (active) setResult({ client, list }); })
+      .catch(() => { if (active) setResult({ client, list: null }); });
+    return () => { active = false; };
+  }, [client]);
+  const list = result?.client === client ? result.list : undefined;
+  return {
+    ...(list?.available ? list : EMPTY_PHONE_LIST),
+    failed: list === null,
+    label: list === undefined ? "Loading phones…" : list === null ? "Phones unavailable" : list.available ? "Phones" : "N/A",
+  };
+}
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -74,7 +94,7 @@ export default function DashboardPage() {
   const [websites, setWebsites] = useState<any[]>([]);
   // Keyed by client so one client's licenses can never show under another
   const [licensesByClient, setLicensesByClient] = useState<Record<string, { rows?: License[]; error?: string }>>({});
-  const [phoneList, setPhoneList] = useState<{ available: boolean; users: any[]; callQueues: any[] }>(EMPTY_PHONE_LIST);
+  const phoneList = usePhoneList(selectedClient);
   const [whoisAvailable, setWhoisAvailable] = useState(false);
 
   const [loadFailures, setLoadFailures] = useState<LoadFailure[]>([]);
@@ -234,12 +254,8 @@ export default function DashboardPage() {
       load('Misc', `/api/data/misc/${encodeURIComponent(selectedClient)}?${cacheBuster}`),
       load('Phone Numbers', `/api/data/phone-numbers?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
       load('Websites', `/api/data/websites?client=${encodeURIComponent(selectedClient)}${cacheBuster}`),
-      // Phone list lives on a file share; a failure here must not blank the other data.
-      fetch(`/api/data/phone-list?client=${encodeURIComponent(selectedClient)}${cacheBuster}`, { cache: 'no-store' })
-        .then(res => res.json())
-        .catch(() => EMPTY_PHONE_LIST)
     ])
-      .then(([externalData, coreData, wsUsersData, managedData, adminData, guacData, devicesData, containersData, vmsData, daemonsData, servicesData, domainsData, camerasData, emailsData, usersData, workstationsData, miscResult, phoneData, websitesData, phoneListData]) => {
+      .then(([externalData, coreData, wsUsersData, managedData, adminData, guacData, devicesData, containersData, vmsData, daemonsData, servicesData, domainsData, camerasData, emailsData, usersData, workstationsData, miscResult, phoneData, websitesData]) => {
         setExternalInfo(externalData.data || []);
         setCoreInfra(coreData.data || []);
         setWorkstationsUsers(wsUsersData.data || []);
@@ -264,9 +280,6 @@ export default function DashboardPage() {
         setMiscData((miscResult.data || []).map((row: any, idx: number) => ({ ...row, _rowIndex: idx })));
         setPhoneNumbers(phoneData.data || []);
         setWebsites(websitesData.data || []);
-        setPhoneList(phoneListData?.available
-          ? { available: true, users: phoneListData.users || [], callQueues: phoneListData.callQueues || [] }
-          : EMPTY_PHONE_LIST);
         setLoadFailures(failures);
         setLoadingData(false);
       })
@@ -297,7 +310,6 @@ export default function DashboardPage() {
         setMiscData([]);
         setPhoneNumbers([]);
         setWebsites([]);
-        setPhoneList(EMPTY_PHONE_LIST);
         setLoadingData(false);
       });
   }, [selectedClient]);
@@ -870,7 +882,6 @@ export default function DashboardPage() {
       setMiscData([]);
       setPhoneNumbers([]);
       setWebsites([]);
-      setPhoneList(EMPTY_PHONE_LIST);
     }
   }, [selectedClient, fetchClientData]);
 
@@ -889,7 +900,9 @@ export default function DashboardPage() {
   }
 
   return (
-    <LoadFailuresContext.Provider value={loadFailures}>
+    <LoadFailuresContext.Provider value={phoneList.failed
+      ? [...loadFailures, { label: "Phones", reason: "The phone list could not be loaded." }]
+      : loadFailures}>
     <div className="h-screen flex flex-col bg-gray-100 dark:bg-gray-900">
       <V1Celebration />
       {/* Compact Header */}
@@ -1031,9 +1044,9 @@ export default function DashboardPage() {
                     { id: 'usersModal', label: 'Users', menuLabel: 'Users' },
                     {
                       id: 'phoneListModal',
-                      label: phoneList.available ? 'Phones' : 'N/A',
+                      label: phoneList.label,
                       menuLabel: 'Phones',
-                      title: phoneList.available ? 'Phone system user list' : 'No phone list for this client',
+                      title: phoneList.label === 'N/A' ? 'No phone list for this client' : phoneList.label,
                       disabled: !phoneList.available,
                     },
                     { id: 'devices', label: 'Dev', menuLabel: 'Devices' },
@@ -2023,6 +2036,7 @@ export default function DashboardPage() {
           ]}
           enableSearch={true}
           enableExport={true}
+          copyReadOnly
           tableId="phoneListModal"
           defaultSort={getSortConfig('phoneListModal')}
           onSortChange={handleSortChange}
@@ -2045,6 +2059,7 @@ export default function DashboardPage() {
           ]}
           enableSearch={true}
           enableExport={true}
+          copyReadOnly
           tableId="callQueuesModal"
           defaultSort={getSortConfig('callQueuesModal')}
           onSortChange={handleSortChange}

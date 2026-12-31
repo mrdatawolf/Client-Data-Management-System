@@ -64,9 +64,8 @@ Key scripts (see `package.json` for the full list):
 
 Relevant environment variables (see `.env`):
 
-- `DATA_API_BASE_URL` — the BTClientDataAPI instance this app reads/writes
-  client-infrastructure data through; see `docs/ARCHITECTURE.md`. Must be
-  `https://`.
+- `DATA_API_BASE_URL` must use HTTPS on `127.0.0.1` with the API port.
+  No user information, path, query or fragment is allowed.
 - `DATA_API_TOKEN` — the CDMS credential for that API. See "Data API sign-in".
 - `NODE_EXTRA_CA_CERTS` — certificate authority file for the API certificate, if it
   is not already trusted. `start.sh`, `start.bat` and packaged builds apply it from
@@ -79,11 +78,6 @@ Relevant environment variables (see `.env`):
 - `AUTH_LOGIN_PATH` — orchestrator login path (default `/auth/local-login`).
 - `FALLBACK_ADMIN_USERNAME` / `FALLBACK_ADMIN_PASSWORD` — break-glass admin;
   unset to disable.
-- `PHONE_LIST` — folder of per-client phone-system exports named
-  `<ABBRV>.xlsx` (e.g. `/mnt/SharedFolders/Data/Phone Lists/Mills phone user
-  lists`). Read-only. When a client has no file, the dashboard Phones button
-  shows "N/A". If it is unset, `/api/data/phone-list` returns 500 and the
-  button shows "N/A".
 
 ## Coding conventions
 
@@ -136,6 +130,32 @@ integration or unit tests are introduced).
 - `src/proxy.ts` rejects any request that changes data unless it comes from CDMS's own
   pages. Scripts that write through CDMS must send a matching `Origin` header.
 - A production server refuses to start with `DISABLE_AUTH=true`.
+
+## Phone refresh
+
+The phone export owner backs up the API SQLite database, then stages static
+`<ABBRV>.xlsx` files with the exact client codes. Exclude combined exports
+and temporary files. From a built BTClientDataAPI checkout, check `DB_PATH`
+and run `npm run import:phones -- <export-directory>` before the switch and
+after each new export. Verify the counts and spot-check both modals.
+
+Omitted clients keep their previous lists. A header-only export clears that
+client's rows. A never-imported client shows N/A. A failed request shows
+Phones unavailable. No CDMS share mount or extra write grants are required.
+
+## Deployment packages
+
+Run `npm run build` before `npm run build:standalone`. On the installed server,
+supply protected environment settings or copy the generated `.env.example`
+to a restricted `.env` beside `start.js`. Set the API credential and trusted
+CA as described below. For emergency login set a separate private
+`JWT_SECRET` and both fallback credentials. Run `node start.js`. Point
+workstation Electron clients at the central CDMS server.
+
+The Windows installer replaces the server directory. Before an upgrade,
+back up settings and the auth/preferences database. Keep `AUTH_DB_PATH`
+outside the install directory and restore the settings before starting.
+Never use a deployed server directory as the distribution source.
 
 ## Data API sign-in
 

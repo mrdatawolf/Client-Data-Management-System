@@ -75,3 +75,21 @@ test("health needs a signed-in read, and /health is sent without the token", asy
   assert.equal(authorization(calls[0].init), null);
   assert.equal(authorization(calls[1].init), `Bearer ${TOKEN}`);
 });
+
+test("all requests including liveness stay on the private HTTPS origin", async (t) => {
+  const calls = setup(t, {}, page);
+  for (const base of [
+    "https://example.org", "https://localhost:7310", "https://127.0.0.1.example.org",
+    "https://user@127.0.0.1", "https://127.0.0.1@other.example",
+    "https://127.0.0.1:0", "https://127.0.0.1:65536", "https://127.0.0.1/path",
+    "https://127.0.0.1?client=x", "https://127.0.0.1#fragment", "https://127.1",
+  ]) {
+    process.env.DATA_API_BASE_URL = base;
+    await assert.rejects(client.listSilverRows("core"), /DATA_API_BASE_URL/);
+    await assert.rejects(client.checkDataApiHealth(), /DATA_API_BASE_URL/);
+  }
+  assert.equal(calls.length, 0);
+  process.env.DATA_API_BASE_URL = "https://127.0.0.1:7310/";
+  await client.listSilverRows("core");
+  assert.equal(calls[0].url, "https://127.0.0.1:7310/api/data/core?limit=1000&offset=0");
+});

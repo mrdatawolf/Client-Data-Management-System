@@ -12,6 +12,7 @@ const path = require('path');
 const https = require('https');
 const http = require('http');
 const { execSync } = require('child_process');
+const { isLocalFile, writeTemplate } = require('./strip-build-env');
 
 // Configuration
 // Bundle the same Node version that is running this build: native modules
@@ -119,6 +120,7 @@ function copyDir(src, dest) {
   const entries = fs.readdirSync(src, { withFileTypes: true });
 
   for (const entry of entries) {
+    if (entry.isSymbolicLink() || isLocalFile(entry.name, src === DIST_SERVER_DIR)) continue;
     if (isReservedName(entry.name)) {
       console.log(`  Skipping reserved name: ${entry.name}`);
       continue;
@@ -133,6 +135,11 @@ function copyDir(src, dest) {
       fs.copyFileSync(srcPath, destPath);
     }
   }
+}
+
+function stageServer(dest) {
+  copyDir(DIST_SERVER_DIR, dest);
+  writeTemplate(dest);
 }
 
 function cleanDir(dir) {
@@ -210,7 +217,7 @@ async function build() {
 
     console.log('Copying server files...');
     const serverDestDir = path.join(TEMP_DIR, 'server');
-    copyDir(DIST_SERVER_DIR, serverDestDir);
+    stageServer(serverDestDir);
 
     console.log('Copying Node.js runtime...');
     const nodeDestDir = path.join(TEMP_DIR, 'node');
@@ -227,7 +234,7 @@ echo   Version: ${version}
 echo ========================================
 echo.
 echo Starting server...
-echo Configuration loaded from .env file
+echo Configure runtime settings on the server. See server\\README.txt.
 echo.
 echo Open your browser to: http://localhost:${SERVER_PORT}
 echo.
@@ -362,7 +369,9 @@ SectionEnd
   }
 }
 
-build().catch((err) => {
+if (require.main === module) build().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+
+module.exports = { stageServer };

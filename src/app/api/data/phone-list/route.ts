@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { PhoneListError, readPhoneList } from "@/lib/data/phone-list";
+import { readPhoneList } from "@/lib/data/phone-list";
 
 /**
  * @swagger
@@ -7,7 +7,7 @@ import { PhoneListError, readPhoneList } from "@/lib/data/phone-list";
  *   get:
  *     tags: [Data]
  *     summary: Phone-system user list for a client
- *     description: Reads `<PHONE_LIST>/<client>.xlsx` (read-only). Returns `available false` when the client has no file.
+ *     description: Reads the latest imported users and call queues from the data API.
  *     parameters:
  *       - in: query
  *         name: client
@@ -16,7 +16,7 @@ import { PhoneListError, readPhoneList } from "@/lib/data/phone-list";
  *         description: Client abbreviation (letters, digits, `_` and `-` only)
  *     responses:
  *       200:
- *         description: Phone list, or `{ available false }` when no file exists
+ *         description: Phone list, or `{ available false }` when no list has been imported
  *         content:
  *           application/json:
  *             schema:
@@ -33,23 +33,20 @@ import { PhoneListError, readPhoneList } from "@/lib/data/phone-list";
  *                   items: { type: object, additionalProperties: { type: string } }
  *       400: { description: Missing or invalid client }
  *       401: { description: Not authenticated }
- *       500: { description: PHONE_LIST not configured or the file could not be read }
+ *       503: { description: Phone data service unavailable }
  */
 export async function GET(request: NextRequest) {
-  const client = request.nextUrl.searchParams.get("client");
-  if (!client) {
-    return NextResponse.json({ error: "Client parameter required" }, { status: 400 });
+  const clients = request.nextUrl.searchParams.getAll("client");
+  const headers = { "Cache-Control": "no-store" };
+  if (!clients.length || (clients.length === 1 && !clients[0])) {
+    return NextResponse.json({ error: "Client parameter required" }, { status: 400, headers });
+  }
+  if (clients.length !== 1 || !/^[A-Za-z0-9_-]+$/.test(clients[0])) {
+    return NextResponse.json({ error: "Invalid client" }, { status: 400, headers });
   }
   try {
-    return NextResponse.json(await readPhoneList(client));
-  } catch (error) {
-    if (error instanceof PhoneListError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    console.error("Error loading phone list:", error);
-    return NextResponse.json(
-      { error: "Failed to load phone list", detail: error instanceof Error ? error.message : String(error) },
-      { status: 500 },
-    );
+    return NextResponse.json(await readPhoneList(clients[0]), { headers });
+  } catch {
+    return NextResponse.json({ error: "Phone data service unavailable" }, { status: 503, headers });
   }
 }
