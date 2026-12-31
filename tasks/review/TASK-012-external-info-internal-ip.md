@@ -1,7 +1,7 @@
 # TASK-012: Store Internal IP on External Info records
 
 Owner role: Implementer
-Assigned agent:
+Assigned agent: Claude Code
 Proposed by: Patrick (bug report in chat)
 Proposed date: 2026-12-30
 Approved by: Patrick
@@ -76,11 +76,37 @@ edit.
 ## Blocker
 
 `internal_ip` was not yet in the live API's `external_info` columns when checked
-on 2026-12-30. Resolved by the separate BTClientDataAPI work.
+on 2026-12-30. Resolved by BTClientDataAPI TASK-008,
+which is in review there and not yet live.
 
 ## Implementation handoff
 
-Not started.
+Implemented 2026-12-30 by Claude Code. **Not ready to release: see Blocker.**
+
+### Changes
+
+- `internal_ip` maps to the existing `IntIP` name, so saved sorting still works.
+- The Add Firewall/Router form has Internal IP above External IP.
+- The Core lookup and the edit path that wrote to Core are removed.
+
+### Validation
+
+- Lint and type checks are clean. All 81 tests pass on Node 24.16. On Node 26, 13
+  existing auth tests fail because `better-sqlite3` was built for another version.
+- Headless Chromium against the BTClientDataAPI code at 72d23d1, on a synthetic
+  database. A temporary proxy supplied the API credential, because CDMS does not
+  send one yet. Nothing was written to the live API.
+- The `internal_ip` column was added by hand to the test database. Adding both
+  IPs, adding only an external IP, editing, and editing Core all behaved as the
+  acceptance criteria describe.
+
+### Remaining
+
+- Review list: `data/internal-ip-review.csv` (76 rows, ignored by Git). Fill in the
+  last column. BTClientDataAPI TASK-009 (proposed) imports the confirmed
+  values into production. No values have been copied.
+- Of the 14 keyword matches counted earlier, 6 matched only because Device Type is
+  blank. Only 8 are real matches.
 
 ## Review
 

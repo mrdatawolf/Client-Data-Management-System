@@ -139,7 +139,8 @@ npm run build:all        # Build web and desktop versions
 
 Key environment variables (see `.env.example`):
 
-- `DATA_API_BASE_URL` - URL of the BTClientDataAPI instance this app reads/writes through
+- `DATA_API_BASE_URL` - URL of the BTClientDataAPI instance this app reads/writes through (`https://`, same server)
+- `DATA_API_TOKEN` - Credential for BTClientDataAPI; see "Data API sign-in" in `docs/DEVELOPMENT.md`
 - `JWT_SECRET` - Secret for JWT authentication
 
 ## Sample Data
@@ -206,16 +207,11 @@ Each modal includes a fully-featured data table with:
 
 ### Host Grouped View (VMs, Containers, Daemons)
 - **Grouped by host** - VMs, containers, and daemons organized under their host servers
-- **Resource allocation tracking** - Shows allocated cores and RAM vs host capacity
-- **OS overhead calculation** - Accounts for Windows (4GB) vs Linux (1GB) OS memory
+- **VM resource totals** - Shows cores and RAM recorded on VMs vs recorded host capacity
 - **Card-based layout** - Visual cards for each VM, container, and daemon
 - **Connection buttons** - RDP, VNC, SSH, Web buttons based on Core.xlsx flags
 - **Startup Notes** - Special instructions displayed on cards
 - **Host credentials modal** - Quick access to host login info
-- **Configurable defaults** via environment variables:
-  - Container resources (default: 0 cores, 1GB RAM)
-  - Daemon resources (default: 1 core, 2GB RAM)
-  - OS overhead (Windows: 4GB, Other: 1GB)
 
 ### Data Sections
 1. **Servers/Switches (Core)** (Blue) - Servers, routers, switches
@@ -233,7 +229,7 @@ Each modal includes a fully-featured data table with:
 3. **Firewalls/Routers (External)** (Amber) - Firewalls and VPN connections
    - 16 columns including firewall configs, VPN settings
    - Password masking for admin and VPN passwords
-   - Internal IP enrichment from Core.xlsx matching
+   - Internal and external IP, as recorded on each device
 
 4. **Managed WAN Info** (Purple) - ISP provider information
    - 11 columns including provider details, IPs, support contacts
@@ -292,7 +288,6 @@ Each modal includes a fully-featured data table with:
 - **Standalone Modals** - Workstations and Users available as separate modals with cross-referenced data
 - **User Menu Dropdown** - Username is now clickable, showing theme selector (Light/Dark/System) and logout
 - **Domain/AD Modal** - Click the Domain display to see Active Directory servers with credentials
-- **Internal IP Display** - Firewalls/Routers now show internal IP from Core.xlsx
 
 **Status:** Phase 1 & Phase 2 Complete - Full dashboard with read/write capabilities
 **Last Updated:** 2026-02-06

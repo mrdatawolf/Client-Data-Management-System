@@ -191,7 +191,7 @@ Ace Engineering, AE, ONSITE, 1
 | Name | String | User's full name | Patrick Moon | No | Display name |
 | Password | String | Email password | ●●●●●● | No | **SENSITIVE** |
 | Notes | String | Additional info | Outlook configured | No | Free-form text |
-| MFA or Ignore | Integer | MFA status | 1 | No | 1 = MFA enabled, 0 = No MFA |
+| MFA or Ignore | Integer | MFA status | 1 | No | 1 = MFA enabled or ignored, 0 = Not enabled, blank = Not recorded |
 | Active | Integer | Active account | 1 | Yes | 1 = Active, 0 = Disabled |
 | OWA_override | String | Outlook Web Access URL override | https://... | No | Custom OWA URL |
 | IMAP_override | String | IMAP server override | imap.custom.com | No | Custom IMAP server |
@@ -218,6 +218,7 @@ Used when client has custom email hosting (not standard Office 365/Google Worksp
 | SubName | String | Location or site name | Office | No | Branch office name |
 | Connection Type | String | ISP or connection type | Optimum | No | e.g., "Comcast", "AT&T", "Fiber" |
 | Device Type | String | Firewall/router model | TZ400 | No | Hardware model |
+| Internal IP | String | LAN IP recorded on this device | 192.168.1.1 | No | API column `internal_ip` (`IntIP` in code). Never inferred from Core |
 | IP address | String | Public WAN IP | 24.121.212.204 | No | External IP address |
 | Port | Integer | Management port | 444 | No | HTTPS admin port |
 | Username | String | Admin username | admin | No | Login credential |
@@ -431,14 +432,15 @@ Credentials for Cloudflare DNS, CDN, and security services management.
 | IP | String | IP address | 192.168.1.50 | No | Container IP address |
 | Port | Integer | Service port | 8080 | No | Primary exposed port |
 | Grouping | String | Custom grouping | Web Services | No | For filtering |
+| Host | String | Machine it runs on | HYPERV-01 | No | Core name (any case) or IP address |
 | Startup Notes | String | Startup instructions | Depends on redis | No | Special startup procedures |
 
 **Relationships:**
 - `Client` → companies.Abbrv
 
 **Notes:**
-- Containers are matched to hosts by IP prefix (same subnet)
-- Default resource allocation: 0 cores, 1GB RAM (configurable via env vars)
+- Containers are grouped by the recorded Host. A blank Host shows as unassigned; it is never inferred
+- Containers do not count toward a host's CPU and RAM totals, which cover recorded VM values only
 
 ---
 
@@ -466,7 +468,7 @@ Credentials for Cloudflare DNS, CDN, and security services management.
 
 **Notes:**
 - Daemons are self-contained application servers
-- Default resource allocation: 1 core, 2GB RAM (configurable via env vars)
+- Daemons do not count toward a host's CPU and RAM totals. A blank Host shows as unassigned
 - Matched to hosts by Host field or IP prefix
 
 ---
@@ -495,14 +497,15 @@ Credentials for Cloudflare DNS, CDN, and security services management.
 ## Licenses (`licenses` table)
 
 **Location:** BTClientDataAPI, table `licenses`
-**Purpose:** Software licenses per client, shown by vendor, then product
+**Purpose:** Software products and licenses per client, shown by vendor, then product
 
 | Field | Type | Description | Example | Required | Notes |
 |-------|------|-------------|---------|----------|-------|
 | Client | String | Company abbreviation | BT | Yes | **Foreign Key** → companies.Abbrv |
 | Vendor | String | Software vendor | Microsoft | No | Grouped ignoring case and outer spaces |
-| Product | String | Product name | Office 2021 | No | Grouped within its vendor |
-| License | String | License key or identifier | XXXXX-XXXXX | Yes (add form) | Shown unmasked |
+| Product | String | Product name | Office 2021 | Yes (CDMS) | Grouped within its vendor |
+| License | String | License key or identifier | XXXXX-XXXXX | No | Shown unmasked |
+| Quantity | Number | Number owned | 25 | No | Whole number of 1 or more; blank = not recorded |
 | Note 1 | String | Additional notes | Front desk PC | No | Free-form text |
 | Note 2 | String | Additional notes | | No | Free-form text |
 | Note 3 | String | Additional notes | | No | Free-form text |
@@ -529,7 +532,7 @@ Credentials for Cloudflare DNS, CDN, and security services management.
 - **Active:** 1 = Active, 0 = Inactive/Disabled
 - **Status:** 1 = Active, 0 = Inactive
 - **On Landing Page:** 1 = Show, 0 = Hide
-- **MFA or Ignore:** 1 = MFA Enabled, 0 = No MFA
+- **MFA or Ignore:** 1 = MFA enabled or ignored, 0 = Not enabled, blank = Not recorded
 - **Automate:** 1 = Automated, 0 = Manual/Human
 - **DHCP:** 1 = DHCP, 0 = Static IP
 - **Win11 Capable:** 1 = Yes, 0 = No

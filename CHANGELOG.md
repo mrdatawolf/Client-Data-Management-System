@@ -4,8 +4,41 @@ All notable changes to the Client Data Management System will be documented in t
 
 ## [Unreleased]
 
+Requires the BTClientDataAPI release with sign-in, `external_info.internal_ip`,
+`containers.host` and `licenses.quantity`. Switch both applications together.
+
+### Security
+
+- **Data API sign-in** (TASK-016): CDMS signs in with `DATA_API_TOKEN` over verified
+  HTTPS. Changes sent from other websites are rejected, and production refuses to start
+  with `DISABLE_AUTH=true`.
+
+### Changed
+
+- **Licenses** (TASK-014): Product is required, License is optional, and Quantity
+  is new. Products without a license are listed under their product, and product
+  headers show the total quantity.
+- **Internal IP** (TASK-012): firewalls and routers store their own internal IP.
+  It is no longer guessed from Core, and editing it no longer changes Core.
+- **Recorded facts only** (TASK-013):
+  - Workstation location shows "Multiple" when its users differ and "-" when it
+    has no user. It is editable only with exactly one user.
+  - Containers and daemons without a recorded host show as unassigned.
+  - Host CPU and RAM totals count recorded VM values only. The
+    `NEXT_PUBLIC_*_DEFAULT_CORES`, `*_DEFAULT_RAM` and `*_OS_RAM` settings are gone.
+  - The MFA report separates "Not enabled" from "Not recorded".
+
+### Fixed
+
+- Data that fails to load now shows an error naming what failed, instead of an empty
+  list (TASK-016).
+- Host Resources report now finds hosts entered by IP address or in different
+  capitalization (TASK-013).
+
 ### Added
 
+- **Container form** (TASK-015): add and edit containers, including their host, from the
+  VMs view. "+ Add New" there is now "+ Add VM".
 - **More** dashboard menu (TASK-011): header tabs that do not fit the window move
   into a dropdown, least-used first. Tabs were reordered to match.
 - **Cam** dashboard button (TASK-010): shows the selected client's cameras from

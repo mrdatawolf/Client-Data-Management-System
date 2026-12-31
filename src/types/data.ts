@@ -100,6 +100,8 @@ export interface ExternalInfo {
   SubName: string;
   "Connection Type": string;
   "Device Type": string;
+  /** Internal IP, as recorded on this record */
+  IntIP?: string;
   "IP address": string;
   Port: number;
   Username: string;
@@ -210,6 +212,7 @@ export interface Container {
   IP: string;
   Port: number;
   Grouping: string;
+  Host?: string;
   "Startup Notes"?: string;
 }
 
@@ -304,6 +307,7 @@ export interface License {
   Vendor?: string;
   Product?: string;
   License?: string;
+  Quantity?: number;
   "Note 1"?: string;
   "Note 2"?: string;
   "Note 3"?: string;

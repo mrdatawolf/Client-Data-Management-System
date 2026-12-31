@@ -158,9 +158,11 @@ const rootEnvFile = path.join(__dirname, '..', '.env');
 const distEnvFile = path.join(distDir, '.env');
 
 if (fs.existsSync(rootEnvFile)) {
-  // Copy the root .env file directly
-  fs.copyFileSync(rootEnvFile, distEnvFile);
-  console.log('  Copied .env from project root');
+  // Copy the root .env, but never hand out the data API credential with a build
+  const envContent = fs.readFileSync(rootEnvFile, 'utf8')
+    .replace(/^(\s*(?:export\s+)?DATA_API_TOKEN\s*=).*$/gm, '$1');
+  fs.writeFileSync(distEnvFile, envContent);
+  console.log('  Copied .env from project root (DATA_API_TOKEN left blank; set it on the server)');
 } else {
   // Create minimal .env if root doesn't have one
   console.log('  No root .env found, creating minimal .env...');
@@ -186,7 +188,11 @@ AUTH_DB_PATH=./data/auth.db
 # ============================================
 # DATA API - CONFIGURE THIS!
 # ============================================
-DATA_API_BASE_URL=http://192.168.203.238:7310
+DATA_API_BASE_URL=https://127.0.0.1:7310
+# CDMS credential for the data API (64 lowercase hex characters)
+DATA_API_TOKEN=
+# Certificate authority file, if the API certificate is not already trusted
+# NODE_EXTRA_CA_CERTS=
 # ============================================
 `;
   fs.writeFileSync(distEnvFile, envContent);
@@ -198,6 +204,8 @@ const serverWrapper = `// Server wrapper - loads .env file before starting Next.
 // This script parses .env manually to avoid requiring dotenv package
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
+const caAlreadySet = Boolean(process.env.NODE_EXTRA_CA_CERTS);
 
 // Load .env file manually
 const envPath = path.join(__dirname, '.env');
@@ -232,8 +240,15 @@ process.env.HOSTNAME = process.env.HOSTNAME || '0.0.0.0';
 
 console.log('Starting server on port ' + process.env.PORT + '...');
 
-// Start the Next.js server
-require('./server.js');
+if (process.env.NODE_EXTRA_CA_CERTS && !caAlreadySet) {
+  // Node reads this setting only at startup, so start again with it in place
+  const child = spawn(process.execPath, [__filename], { stdio: 'inherit' });
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
+  child.on('exit', (code) => process.exit(code ?? 1));
+} else {
+  // Start the Next.js server
+  require('./server.js');
+}
 `;
 fs.writeFileSync(path.join(distDir, 'start.js'), serverWrapper);
 

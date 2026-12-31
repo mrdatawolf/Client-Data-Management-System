@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readMigratedDataset } from "@/lib/data/silver-datasets";
+import { workstationLocation } from "@/lib/recorded-facts";
 
 /**
  * GET /api/data/workstations-users?client=XXX
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
         // Workstation fields
         computerName: ws["Computer Name"] || "-",
         ipAddress: ws["IP Address"] || "-",
-        location: primaryUser ? primaryUser.SubName : (ws.Grouping || "-"),
+        location: workstationLocation(matchedUsers),
         cpu: ws.CPU || "-",
         serviceTag: ws["Service Tag"] || "-",
         description: ws.Description || "-",

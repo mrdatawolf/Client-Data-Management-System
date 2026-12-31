@@ -6,7 +6,7 @@ import { readMigratedDataset } from "@/lib/data/silver-datasets";
  * /api/data/licenses:
  *   get:
  *     tags: [Data]
- *     summary: Active software licenses for a client
+ *     summary: Active software products and licenses for a client
  *     parameters:
  *       - in: query
  *         name: client
@@ -15,7 +15,7 @@ import { readMigratedDataset } from "@/lib/data/silver-datasets";
  *         description: Client abbreviation
  *     responses:
  *       200:
- *         description: Licenses (Client, Vendor, Product, License, Note 1, Note 2, Note 3)
+ *         description: Licenses (Client, Vendor, Product, License, Quantity, Note 1, Note 2, Note 3)
  *         content:
  *           application/json:
  *             schema:

@@ -149,7 +149,7 @@ export const DATASETS: Record<MigratedDatasetKey, DatasetDefinition> = {
     numberFields: ["port", "inactive"],
     fields: {
       client: "Client", name: "Name", ip: "IP", port: "Port", grouping: "Grouping",
-      daemon: "Daemon", startup_notes: "Startup Notes", inactive: "Inactive",
+      host: "Host", daemon: "Daemon", startup_notes: "Startup Notes", inactive: "Inactive",
     },
   },
   vms: {
@@ -213,7 +213,7 @@ export const DATASETS: Record<MigratedDatasetKey, DatasetDefinition> = {
     numberFields: ["port", "vpn_port", "dhcp", "on_landing_page", "order", "inactive"],
     fields: {
       client: "Client", subname: "SubName", connection_type: "Connection Type",
-      device_type: "Device Type", ip_address: "IP address", port: "Port",
+      device_type: "Device Type", internal_ip: "IntIP", ip_address: "IP address", port: "Port",
       username: "Username", password: "Password", notes: "Notes", vpn_port: "VPN Port",
       vpn_username: "VPN Username", vpn_password: "VPN Password", vpn_domain: "VPN Domain",
       dhcp: "DHCP", on_landing_page: "On Landing Page", notes_2: "Notes 2",
@@ -281,10 +281,10 @@ export const DATASETS: Record<MigratedDatasetKey, DatasetDefinition> = {
   licenses: {
     table: "licenses",
     comparisonKeys: ["Client", "Vendor", "Product", "License"],
-    numberFields: ["inactive"],
+    numberFields: ["quantity", "inactive"],
     fields: {
       client: "Client", vendor: "Vendor", product: "Product", license: "License",
-      note_1: "Note 1", note_2: "Note 2", note_3: "Note 3", inactive: "Inactive",
+      quantity: "Quantity", note_1: "Note 1", note_2: "Note 2", note_3: "Note 3", inactive: "Inactive",
     },
   },
   miscRows: {

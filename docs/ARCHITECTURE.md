@@ -6,8 +6,9 @@ CDMS is a Next.js (App Router) web application, optionally packaged as an
 Electron desktop app, sitting between Biztech staff and two backing stores:
 
 - **BTClientDataAPI** (sister project, separate deployment) — the system of
-  record for client infrastructure data. Reached over HTTP at
-  `DATA_API_BASE_URL` (e.g. `http://192.168.203.238:7310`). CDMS is a client
+  record for client infrastructure data. Reached over HTTPS at
+  `DATA_API_BASE_URL` on the same server (e.g. `https://127.0.0.1:7310`), using the
+  `DATA_API_TOKEN` service credential. CDMS is a client
   of this API, not a co-owner of its schema.
 - **Local SQLite** (`better-sqlite3`) — owns local identities (`AUTH_DB_PATH`,
   default `./data/auth.db`) and user preferences. This has already fully
@@ -29,7 +30,7 @@ Electron desktop app, sitting between Biztech staff and two backing stores:
 - `src/proxy.ts` — global request middleware; verifies the JWT session cookie
   (orchestrator or fallback admin via `jose`, Node.js runtime) and enforces
   authentication on every route except `PUBLIC_PATHS`. `DISABLE_AUTH=true` bypasses this entirely (dev
-  only).
+  only; production refuses to start). It also rejects writes from other sites.
 - `src/lib/auth/` — JWT issuing/verification (`jwt.ts`), session cookie
   handling (`session.ts`), the auth SQLite database (`db.ts`, `db-sqlite.ts`),
   and route-level middleware helpers.

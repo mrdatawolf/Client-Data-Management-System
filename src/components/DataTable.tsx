@@ -11,7 +11,8 @@ interface Column {
   sortable?: boolean;
   filterable?: boolean;
   hidden?: boolean;
-  editable?: boolean;
+  /** Defaults to true; a function decides per row */
+  editable?: boolean | ((row: any) => boolean);
   width?: string; // CSS width value e.g., '100px', '8rem', etc.
   group?: string; // Group label for visually grouping related columns
 }
@@ -401,7 +402,7 @@ export function DataTable({
                         const isPassword = col.type === 'password';
                         const isCheckbox = col.type === 'checkbox';
                         const isEditingThis = editingCell?.rowIndex === rowIndex && editingCell?.columnKey === col.key;
-                        const isCellEditable = isEditable && col.editable !== false;
+                        const isCellEditable = isEditable && (typeof col.editable === 'function' ? col.editable(row) : col.editable !== false);
                         const isCopiedThis = copiedCell === `${rowIndex}-${col.key}`;
                         const hasValue = value !== null && value !== undefined && value !== '';
                         const showCopy = isCellEditable && !isCheckbox && hasValue;
